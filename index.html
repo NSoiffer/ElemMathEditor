@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Elementary Math Editor</title>
+  <link rel="stylesheet" href="src/style.css">
+  <script type="module" src="src/app.js"></script>
+</head>
+<body>
+  <header class="toolbar">
+    <h1>Elementary Math Editor</h1>
+
+    <fieldset class="modes" id="modes">
+      <legend>Layout</legend>
+      <label><input type="radio" name="mode" value="addition" checked> Addition</label>
+      <label><input type="radio" name="mode" value="subtraction"> Subtraction</label>
+      <label><input type="radio" name="mode" value="multiplication"> Multiplication</label>
+      <label><input type="radio" name="mode" value="repeating"> Repeating decimal</label>
+      <label><input type="radio" name="mode" value="longdiv"> Long division</label>
+
+      <div class="longdiv-style" id="longdivStyleWrap">
+        <button type="button" id="ldStyleButton" class="ld-button" aria-haspopup="listbox" aria-expanded="false"
+                aria-label="Long division layout">
+          <span class="ld-preview" id="ldStyleCurrent" aria-hidden="true"></span>
+          <span class="ld-caret" aria-hidden="true">▾</span>
+        </button>
+        <ul id="ldStyleList" class="ld-list" role="listbox" aria-label="Long division layout" tabindex="-1" hidden></ul>
+      </div>
+    </fieldset>
+  </header>
+
+  <main class="layout">
+    <section class="editor" aria-labelledby="editorHeading">
+      <h2 id="editorHeading" class="sr-only">Editor</h2>
+      <div class="editor-main">
+        <div class="grid-controls" role="group" aria-label="Grid tools">
+          <div class="pair">
+            <button type="button" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶ Undo</button>
+            <button type="button" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷ Redo</button>
+          </div>
+          <div class="group">
+            <label>Rows <input type="number" id="nRows" min="1" max="40" value="10"></label>
+            <label>Columns <input type="number" id="nCols" min="1" max="40" value="10"></label>
+          </div>
+          <div class="group">
+            <button type="button" id="insertRow" title="Insert an empty row above the current row">Insert row</button>
+            <button type="button" id="deleteRow" title="Delete the current row">Delete row</button>
+            <button type="button" id="toggleStrike" title="Cross out the current cell (Ctrl+/)">Cross out</button>
+          </div>
+          <div class="group">
+            <button type="button" id="loadExample" title="Replace the grid with this layout's template">Load template</button>
+            <button type="button" id="clearGrid">Clear</button>
+          </div>
+        </div>
+
+        <div class="grid-wrap" role="group" aria-labelledby="gridLabel" aria-describedby="gridHelp gridDecimal">
+          <span id="gridLabel" class="sr-only">Math grid</span>
+          <p id="gridHelp" class="sr-only">Type one character per cell. Arrow keys move between cells; Enter moves down a row.
+            Tab leaves the grid. Ctrl+Slash crosses out the current cell. A row of dashes is a line.</p>
+          <p id="gridDecimal" class="sr-only"></p>
+          <table class="grid" id="grid" role="presentation"></table>
+        </div>
+      </div>
+
+      <details class="help">
+        <summary>How to use</summary>
+        <ul>
+          <li>Type digits, a decimal point, and an operator (<kbd>+</kbd> <kbd>-</kbd> <kbd>*</kbd>/<kbd>x</kbd> for ×) one per cell. The cursor moves right as you type.</li>
+          <li>A row containing only <kbd>-</kbd> characters becomes a line (<code>msline</code>). Dashes over only some columns make a partial line — use that above digits for a repeating-decimal bar.</li>
+          <li>Click the <b>C</b> button at the start of a row to make it a carries row (<code>mscarries</code>). In a carries row the cursor doesn't advance, so a cell can hold two characters (e.g. 12); press <kbd>Space</kbd>, <kbd>Tab</kbd> or an arrow key to move on.</li>
+          <li><b>Cross out</b> (<kbd>Ctrl</kbd>+<kbd>/</kbd>) strikes through a digit in a number row (output as <code>mscarry crossout</code>).</li>
+          <li>Numbers are aligned on the decimal point. If no decimal point is typed, the column just right of the right-most digit is used. The column header shows where the decimal point is.</li>
+          <li><kbd>Enter</kbd> moves down a row, <kbd>Backspace</kbd> deletes to the left, and pasting multi-line text fills the grid.</li>
+          <li>For long division, type the divisor and quotient in the grid where the chosen layout puts them, leaving an empty cell between the divisor and the dividend (e.g. for <code>4)100</code>: the quotient on the row above, then <kbd>4</kbd>, a blank, <kbd>100</kbd>). The bracket and lines are drawn for you and aren't editable. Choosing a different layout moves the divisor and quotient.</li>
+          <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes and <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes.</li>
+          <li>Choosing a layout fills in its template (operator and lines). If you've made changes, you'll be asked before they're replaced.</li>
+        </ul>
+      </details>
+    </section>
+
+    <section class="preview" aria-labelledby="previewHeading">
+      <h2 id="previewHeading" class="sr-only">Preview</h2>
+      <div class="preview-bar">
+        <button type="button" id="copyMathML" class="primary">Copy MathML</button>
+        <span id="copyStatus" class="status" role="status"></span>
+      </div>
+      <div class="render" id="render" role="region" aria-label="Rendered math" tabindex="0"></div>
+      <ul class="warnings" id="warnings" aria-live="polite"></ul>
+      <details class="source" open>
+        <summary>MathML</summary>
+        <pre id="source" tabindex="0" aria-label="MathML source"></pre>
+      </details>
+      <p class="polyfill-note" id="polyfillNote"></p>
+    </section>
+  </main>
+
+  <dialog id="replaceDialog" class="confirm" aria-labelledby="replaceMessage">
+    <form method="dialog">
+      <p id="replaceMessage"></p>
+      <div class="confirm-buttons">
+        <button value="keep">Keep my work</button>
+        <button value="replace" class="primary">Replace</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
