@@ -248,14 +248,15 @@ export function generate(model, opts = {}) {
     carryCells.forEach((c, i) => { if (c || strikes[i]) cols.push(i); });
     if (cols.length === 0) return;
     const L = cols[0], R = cols[cols.length - 1];
+    const locAttr = location !== DEFAULT_LOCATION ? ` location="${escapeXml(location)}"` : '';
     const kids = [];
     for (let i = L; i <= R; i++) {
       const c = carryCells[i];
       const inner = c ? leafFor(c) : '<none/>';
-      kids.push(strikes[i] ? `<mscarry crossout="${escapeXml(crossout)}">${inner}</mscarry>` : inner);
+      // location repeated on mscarry: the polyfill doesn't let mscarry inherit it from mscarries
+      kids.push(strikes[i] ? `<mscarry${locAttr} crossout="${escapeXml(crossout)}">${inner}</mscarry>` : inner);
     }
-    const loc = location !== DEFAULT_LOCATION ? ` location="${escapeXml(location)}"` : '';
-    out.push({ tag: 'mscarries', attrs: posAttr(D - (R + 1)) + loc, kids });
+    out.push({ tag: 'mscarries', attrs: posAttr(D - (R + 1)) + locAttr, kids });
   };
 
   rows.forEach((r, i) => {

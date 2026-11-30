@@ -51,6 +51,7 @@
           <div class="group">
             <button type="button" id="loadExample" title="Reset the grid to this layout's template">Reset template</button>
             <button type="button" id="clearGrid">Clear</button>
+            <button type="button" id="importButton" title="Turn MathML (an mstack or mlongdiv) into a grid">Paste MathML…</button>
           </div>
           <div class="group">
             <label class="stacked">Carry position
@@ -87,6 +88,8 @@
         </div>
       </div>
 
+      <div id="importNotes" class="import-notes" role="status" hidden></div>
+
       <details class="help">
         <summary>How to use</summary>
         <ul>
@@ -99,6 +102,7 @@
           <li><kbd>Enter</kbd> moves down a row, <kbd>Backspace</kbd> deletes to the left, and pasting multi-line text fills the grid.</li>
           <li>Select cells by dragging, or with <kbd>Shift</kbd>+arrow keys (<kbd>Shift</kbd>+<kbd>Space</kbd> selects the whole row, <kbd>Ctrl</kbd>+<kbd>A</kbd> the whole grid). <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> copy or cut the selection, <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes it at the current cell, and <kbd>Delete</kbd> clears it.</li>
           <li>For long division, type the divisor and quotient in the grid where the chosen layout puts them, leaving an empty cell between the divisor and the dividend (e.g. for <code>4)100</code>: the quotient on the row above, then <kbd>4</kbd>, a blank, <kbd>100</kbd>). The bracket and lines are drawn for you and aren't editable. Typing on a <code>)</code>, <code>:</code>, <code>=</code> or similar adds a digit to the number beside it. Choosing a different layout moves the divisor and quotient.</li>
+          <li><b>Paste MathML…</b> turns an <code>mstack</code> or <code>mlongdiv</code> into a grid (pasting MathML straight into the grid does the same). Anything that can't be shown exactly is listed after importing.</li>
           <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes and <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes.</li>
           <li>Choosing a layout fills in its template (operator and lines). If you've made changes, you'll be asked before they're replaced.</li>
         </ul>
@@ -120,6 +124,23 @@
       <p class="polyfill-note" id="polyfillNote"></p>
     </section>
   </main>
+
+  <dialog id="importDialog" class="confirm import" aria-labelledby="importTitle" aria-describedby="importHelp">
+    <form method="dialog" id="importForm">
+      <h2 id="importTitle">Paste MathML</h2>
+      <p id="importHelp">Paste a <code>&lt;math&gt;</code> element containing one <code>&lt;mstack&gt;</code> or
+        <code>&lt;mlongdiv&gt;</code> (or just the <code>&lt;mstack&gt;</code>/<code>&lt;mlongdiv&gt;</code>).
+        Rows may contain <code>mn</code>, <code>mo</code>, <code>mi</code>, <code>mtext</code> and <code>none</code>.
+        It replaces what's in the grid.</p>
+      <label for="importText" class="sr-only">MathML</label>
+      <textarea id="importText" rows="10" spellcheck="false" autocomplete="off"></textarea>
+      <p id="importError" class="import-error" role="alert"></p>
+      <div class="confirm-buttons">
+        <button value="cancel">Cancel</button>
+        <button value="import" class="primary">Paste</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="replaceDialog" class="confirm" aria-labelledby="replaceMessage">
     <form method="dialog">

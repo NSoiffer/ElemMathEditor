@@ -91,6 +91,24 @@ selection and <kbd>Ctrl</kbd>+<kbd>X</kbd> cuts it. <kbd>Ctrl</kbd>+<kbd>V</kbd>
 current cell (or at the top-left of a selection). <kbd>Delete</kbd> or <kbd>Backspace</kbd> clears it.
 Copied text is plain text, one character per cell, so it can also be pasted into other programs.
 
+### Pasting in MathML
+
+**Paste MathML…** (or pasting MathML straight into the grid) turns an existing `mstack` or
+`mlongdiv` into a grid you can edit. It accepts a `<math>` element whose only child is an
+`mstack` or `mlongdiv` (an `mstyle` or `mrow` wrapper around it is fine), or the bare
+`mstack`/`mlongdiv`. The layout, long-division style, carry position and crossout style are
+set from the MathML, and the import can be undone.
+
+What it handles: `mn`, `mo`, `mi`, `mtext` and `none` in rows; `msrow`, `msgroup` (`position`,
+`shift`), `mscarries`/`mscarry` (`location`, `crossout`), `msline` (`length`, `position`), and
+`stackalign` (`decimalpoint`, `right`, `left`; `center` is treated as `left`).
+
+Limits: anything other than simple text inside a row (such as `mfrac` or `menclose`) and a
+decimal point other than `.` are rejected. Attributes that only affect appearance
+(`charspacing`, `mslinethickness`, colors, …) are dropped, a problem can have only one carry
+position and one crossout style, and `msgroup` comes back out as per-row `position`. After an
+import, a note lists anything that couldn't be kept exactly.
+
 ### Preview
 
 The preview uses the
@@ -114,5 +132,6 @@ The polyfill is loaded from jsDelivr, so the preview needs an internet connectio
 - `index.html`: the page
 - `src/app.js`: grid UI, undo/redo, long-division decorations, preview
 - `src/generate.js`: grid → MathML conversion and long-division layout logic (no DOM, so it can be tested in Node)
+- `src/import.js`: MathML → grid (Paste MathML)
 - `src/examples.js`: the starter template for each layout
 - `src/style.css`

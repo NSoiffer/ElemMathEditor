@@ -1,5 +1,6 @@
 import { generate, classifyRow, LONGDIV_STYLES, analyzeLongDiv, relayoutLongDiv, padToMargin, trimToContent, placeInGrid } from './generate.js';
 import { EXAMPLES, TEMPLATE_PADDING } from './examples.js';
+import { importMathML, ImportError } from './import.js';
 
 // The W3C MathML polyfills (pinned commit). The elementary-math polyfill draws
 // mstack / mlongdiv; everything else is left to the browser's native MathML.
@@ -172,9 +173,9 @@ const MODE_NAMES = {
 };
 
 /** Ask whether to replace the user's work with a template. Resolves true to replace. */
-function confirmReplace(mode) {
+function confirmReplace(mode, message) {
   const dialog = $('replaceDialog');
-  $('replaceMessage').textContent =
+  $('replaceMessage').textContent = message ||
     `The grid has changes. Replace it with the ${MODE_NAMES[mode]} template?`;
   return new Promise(resolve => {
     dialog.addEventListener('close', () => resolve(dialog.returnValue === 'replace'), { once: true });
@@ -191,6 +192,106 @@ async function offerTemplate(mode) {
     checkpoint();
     loadTemplate(mode);
   }
+}
+
+// ---------------------------------------------------------- MathML import
+
+const looksLikeStackMathML = (text) =>
+  /^\s*<(?:[\w-]+:)?(?:math|mstack|mlongdiv)[\s>]/.test(text) && /<(?:[\w-]+:)?(?:mstack|mlongdiv)[\s>]/.test(text);
+
+/**
+ * Replace the grid with pasted MathML (asking first if the grid has changes).
+ * Returns true if it was imported (or the user chose to keep their work); on a
+ * problem with the MathML, puts the message in the import dialog and returns false.
+ */
+async function importIntoGrid(text) {
+  let result;
+  try {
+    result = importMathML(text);
+  } catch (err) {
+    if (!(err instanceof ImportError)) console.error(err);
+    $('importError').textContent = err instanceof ImportError ? err.message : `The MathML couldn't be read: ${err.message}`;
+    return false;
+  }
+  if (!isPristine() && !await confirmReplace(result.mode, 'The grid has changes. Replace it with the pasted MathML?')) return true;
+
+  checkpoint();
+  applyModeUI(result.mode);
+  if (result.longdivstyle) state.longdivstyle = result.longdivstyle;
+  updateLongDivButton();
+  // The carry position and crossout style come along with the MathML.
+  let prefsChanged = false;
+  for (const [key, id, label] of [['carryLocation', 'carryLocation', 'Carry position'], ['crossout', 'crossoutStyle', 'Crossout style']]) {
+    const v = result[key];
+    if (!v) continue;
+    if (![...$(id).options].some(o => o.value === v)) {
+      result.warnings.push(`${label} "${v}" isn't one of the choices; the current setting was kept.`);
+    } else if (prefs[key] !== v) {
+      prefs[key] = v;
+      $(id).value = v;
+      prefsChanged = true;
+    }
+  }
+  if (prefsChanged) {
+    savePrefs();
+    applyPrefsToGrid();
+  }
+
+  const t = placeInGrid(trimToContent(result, 1), state.rows.length, state.cols);
+  state.rows = t.rows;
+  state.cols = t.cols;
+  syncSizeInputs();
+  buildGrid();
+  update();
+  revealContent();
+  showImportNotes(result.warnings);
+  return true;
+}
+
+/** After an import, list anything that couldn't be kept exactly. */
+function showImportNotes(warnings) {
+  const el = $('importNotes');
+  el.replaceChildren();
+  if (!warnings.length) {
+    el.hidden = true;
+    return;
+  }
+  const title = document.createElement('p');
+  title.textContent = 'Imported, with these changes:';
+  const list = document.createElement('ul');
+  for (const w of warnings) {
+    const li = document.createElement('li');
+    li.textContent = w;
+    list.appendChild(li);
+  }
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = 'Dismiss';
+  close.addEventListener('click', () => { el.hidden = true; });
+  el.append(title, list, close);
+  el.hidden = false;
+}
+
+function openImportDialog(text = '') {
+  $('importText').value = text;
+  if (!text) $('importError').textContent = '';
+  $('importDialog').showModal();
+  $('importText').focus();
+}
+
+function wireImport() {
+  $('importButton').addEventListener('click', () => openImportDialog());
+  $('importForm').addEventListener('submit', async (e) => {
+    if (e.submitter?.value !== 'import') return; // Cancel just closes
+    e.preventDefault();
+    const text = $('importText').value;
+    if (!text.trim()) {
+      $('importError').textContent = 'Paste some MathML first.';
+      return;
+    }
+    $('importDialog').close();
+    if (!await importIntoGrid(text)) openImportDialog(text);
+  });
 }
 
 // ------------------------------------------------------------ undo/redo
@@ -719,6 +820,11 @@ function onPaste(e) {
   const text = e.clipboardData.getData('text/plain');
   if (!text) return;
   e.preventDefault();
+  // Pasting MathML into the grid imports it instead of typing it character by character.
+  if (looksLikeStackMathML(text)) {
+    importIntoGrid(text).then(ok => { if (!ok) openImportDialog(text); });
+    return;
+  }
   checkpoint();
   // Paste at the top-left of the selection, or at the current cell.
   const s = selRect();
@@ -1145,6 +1251,7 @@ function init() {
   $('redo').addEventListener('click', redo);
   $('copyMathML').addEventListener('click', copyMathML);
   wireLongDivDropdown();
+  wireImport();
   loadPrefs();
   wirePrefs();
   document.addEventListener('copy', onCopy);

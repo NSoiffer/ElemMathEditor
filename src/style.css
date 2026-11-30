@@ -351,6 +351,33 @@ kbd {
 .confirm::backdrop { background: rgba(20, 30, 50, .3); }
 .confirm p { margin: 0 0 1rem; }
 .confirm-buttons { display: flex; justify-content: flex-end; gap: .5rem; }
+
+/* paste-MathML dialog and the notes shown after an import */
+.confirm.import { max-width: 40rem; width: calc(100vw - 2rem); }
+.confirm.import h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+.confirm.import #importHelp { color: var(--muted); font-size: .9rem; }
+.confirm.import textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: .85rem/1.4 ui-monospace, Consolas, monospace;
+  padding: .5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  resize: vertical;
+}
+.import-error { color: #b3261e; margin: .5rem 0; }
+.import-error:empty { margin: 0; }
+.import-notes {
+  margin-top: 1rem;
+  padding: .6rem .8rem;
+  border: 1px solid #f0d58c;
+  background: #fff9e6;
+  border-radius: 8px;
+  font-size: .9rem;
+}
+.import-notes[hidden] { display: none; }
+.import-notes p { margin: 0 0 .3rem; font-weight: 600; }
+.import-notes ul { margin: 0 0 .5rem; padding-left: 1.2rem; }
 .polyfill-note.error { color: #b3261e; }
 
 /* visually hidden, still read by screen readers */
