@@ -30,7 +30,9 @@ const NUMERIC = /^[0-9.,]$/;
 const DIGIT = /^[0-9]$/;
 const DASH = /^[-_‒–—−]$/;
 const LETTER = /^\p{L}$/u;
-const STRIKE = 'updiagonalstrike';
+// MathML defaults for mscarries; opts.carryLocation / opts.crossout override them.
+const DEFAULT_LOCATION = 'n';
+const DEFAULT_CROSSOUT = 'updiagonalstrike';
 
 const OPERATOR_MAP = {
   '-': '−',
@@ -239,6 +241,8 @@ export function generate(model, opts = {}) {
   const out = [];
   const carriesEmitted = new Set(); // content rows whose strikes were folded into a carries row
 
+  const location = opts.carryLocation || DEFAULT_LOCATION;
+  const crossout = opts.crossout || DEFAULT_CROSSOUT;
   const emitCarries = (carryCells, strikes) => {
     const cols = [];
     carryCells.forEach((c, i) => { if (c || strikes[i]) cols.push(i); });
@@ -248,9 +252,10 @@ export function generate(model, opts = {}) {
     for (let i = L; i <= R; i++) {
       const c = carryCells[i];
       const inner = c ? leafFor(c) : '<none/>';
-      kids.push(strikes[i] ? `<mscarry crossout="${STRIKE}">${inner}</mscarry>` : inner);
+      kids.push(strikes[i] ? `<mscarry crossout="${escapeXml(crossout)}">${inner}</mscarry>` : inner);
     }
-    out.push({ tag: 'mscarries', attrs: posAttr(D - (R + 1)), kids });
+    const loc = location !== DEFAULT_LOCATION ? ` location="${escapeXml(location)}"` : '';
+    out.push({ tag: 'mscarries', attrs: posAttr(D - (R + 1)) + loc, kids });
   };
 
   rows.forEach((r, i) => {
@@ -490,4 +495,117 @@ export function relayoutLongDiv(model, fromStyle, toStyle) {
     chars.forEach((ch, i) => { rows[r + top].cells[c0 + padL + i] = ch; });
   }
   return { rows, cols, shift };
+}
+
+/**
+ * Add empty rows/columns so there are at least `margin` empty ones on every side
+ * of the filled-in cells (and of carries rows). Pure: returns { rows, cols, added: {top, left} }.
+ */
+export function padToMargin(model, margin) {
+  let { rows, cols } = model;
+  let minR = Infinity, maxR = -Infinity, minC = Infinity, maxC = -Infinity;
+  rows.forEach((row, r) => {
+    const used = row.cells.some(Boolean) || row.carries;
+    row.cells.forEach((cell, c) => {
+      if (cell) {
+        minC = Math.min(minC, c);
+        maxC = Math.max(maxC, c);
+      }
+    });
+    if (used) {
+      minR = Math.min(minR, r);
+      maxR = Math.max(maxR, r);
+    }
+  });
+  const none = { top: 0, left: 0 };
+  if (minR === Infinity) return { rows, cols, added: none };
+  if (minC === Infinity) { minC = 0; maxC = 0; }
+
+  const top = Math.max(0, margin - minR);
+  const bottom = Math.max(0, maxR + margin - (rows.length - 1));
+  const left = Math.max(0, margin - minC);
+  const right = Math.max(0, maxC + margin - (cols - 1));
+  if (!(top || bottom || left || right)) return { rows, cols, added: none };
+
+  cols += left + right;
+  const blank = () => ({ carries: false, cells: Array(cols).fill(''), strikes: Array(cols).fill(false) });
+  rows = [
+    ...Array.from({ length: top }, blank),
+    ...rows.map(r => ({
+      ...r,
+      cells: [...Array(left).fill(''), ...r.cells, ...Array(right).fill('')],
+      strikes: [...Array(left).fill(false), ...r.strikes, ...Array(right).fill(false)],
+    })),
+    ...Array.from({ length: bottom }, blank),
+  ];
+  return { rows, cols, added: { top, left } };
+}
+
+/** Bounding box of the filled-in cells (carries rows count even when empty), or null. */
+function contentBox(rows) {
+  let minR = Infinity, maxR = -Infinity, minC = Infinity, maxC = -Infinity;
+  rows.forEach((row, r) => {
+    row.cells.forEach((cell, c) => {
+      if (cell) {
+        minC = Math.min(minC, c);
+        maxC = Math.max(maxC, c);
+      }
+    });
+    if (row.cells.some(Boolean) || row.carries) {
+      minR = Math.min(minR, r);
+      maxR = Math.max(maxR, r);
+    }
+  });
+  if (minR === Infinity) return null;
+  if (minC === Infinity) { minC = 0; maxC = 0; }
+  return { minR, maxR, minC, maxC };
+}
+
+/**
+ * Crop to the filled-in cells plus `margin` empty rows/columns on each side.
+ * `keepRows` ({from, to}) are kept even if blank (e.g. a template's rows for the user to fill in).
+ * Pure: returns { rows, cols } ({ rows: [], cols: 0 } if nothing is filled in).
+ */
+export function trimToContent(model, margin, keepRows = null) {
+  let box = contentBox(model.rows);
+  if (keepRows) {
+    box = box || { minR: keepRows.from, maxR: keepRows.to, minC: 0, maxC: 0 };
+    box.minR = Math.min(box.minR, keepRows.from);
+    box.maxR = Math.max(box.maxR, keepRows.to);
+  }
+  if (!box) return { rows: [], cols: 0 };
+  const cols = box.maxC - box.minC + 1 + 2 * margin;
+  const blank = () => ({ carries: false, cells: Array(cols).fill(''), strikes: Array(cols).fill(false) });
+  const pad = (arr, fill) => [...Array(margin).fill(fill), ...arr, ...Array(margin).fill(fill)];
+  const rows = [
+    ...Array.from({ length: margin }, blank),
+    ...model.rows.slice(box.minR, box.maxR + 1).map(r => ({
+      ...r,
+      cells: pad(r.cells.slice(box.minC, box.maxC + 1), ''),
+      strikes: pad(r.strikes.slice(box.minC, box.maxC + 1), false),
+    })),
+    ...Array.from({ length: margin }, blank),
+  ];
+  return { rows, cols };
+}
+
+/**
+ * Put a (trimmed) block into a grid of at least nRows x nCols, centred
+ * horizontally and near the top (at most `maxTop` extra rows above).
+ * Pure: returns { rows, cols }.
+ */
+export function placeInGrid(block, nRows, nCols, maxTop = 1) {
+  const rowsN = Math.max(nRows, block.rows.length);
+  const cols = Math.max(nCols, block.cols);
+  const left = Math.floor((cols - block.cols) / 2);
+  const top = Math.min(maxTop, Math.floor((rowsN - block.rows.length) / 2));
+  const blank = () => ({ carries: false, cells: Array(cols).fill(''), strikes: Array(cols).fill(false) });
+  const rows = Array.from({ length: rowsN }, blank);
+  block.rows.forEach((r, i) => {
+    const dst = rows[top + i];
+    dst.carries = r.carries;
+    r.cells.forEach((cell, c) => { dst.cells[left + c] = cell; });
+    r.strikes.forEach((s, c) => { dst.strikes[left + c] = s; });
+  });
+  return { rows, cols };
 }

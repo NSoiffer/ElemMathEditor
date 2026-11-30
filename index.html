@@ -49,16 +49,40 @@
             <button type="button" id="toggleStrike" title="Cross out the current cell (Ctrl+/)">Cross out</button>
           </div>
           <div class="group">
-            <button type="button" id="loadExample" title="Replace the grid with this layout's template">Load template</button>
+            <button type="button" id="loadExample" title="Reset the grid to this layout's template">Reset template</button>
             <button type="button" id="clearGrid">Clear</button>
+          </div>
+          <div class="group">
+            <label class="stacked">Carry position
+              <select id="carryLocation">
+                <option value="n">Above (n)</option>
+                <option value="nw">Above left (nw)</option>
+                <option value="ne">Above right (ne)</option>
+                <option value="w">Left (w)</option>
+                <option value="e">Right (e)</option>
+                <option value="s">Below (s)</option>
+                <option value="sw">Below left (sw)</option>
+                <option value="se">Below right (se)</option>
+              </select>
+            </label>
+            <label class="stacked">Crossout style
+              <select id="crossoutStyle">
+                <option value="updiagonalstrike">Up diagonal ／</option>
+                <option value="downdiagonalstrike">Down diagonal ＼</option>
+                <option value="updiagonalstrike downdiagonalstrike">Both diagonals ╳</option>
+                <option value="verticalstrike">Vertical │</option>
+                <option value="horizontalstrike">Horizontal ─</option>
+              </select>
+            </label>
           </div>
         </div>
 
         <div class="grid-wrap" role="group" aria-labelledby="gridLabel" aria-describedby="gridHelp gridDecimal">
           <span id="gridLabel" class="sr-only">Math grid</span>
           <p id="gridHelp" class="sr-only">Type one character per cell. Arrow keys move between cells; Enter moves down a row.
-            Tab leaves the grid. Ctrl+Slash crosses out the current cell. A row of dashes is a line.</p>
+            Tab leaves the grid. Shift with arrow keys selects; Shift+Space selects the row; Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste. Ctrl+Slash crosses out the current cell. A row of dashes is a line.</p>
           <p id="gridDecimal" class="sr-only"></p>
+          <p id="gridStatus" class="sr-only" aria-live="polite"></p>
           <table class="grid" id="grid" role="presentation"></table>
         </div>
       </div>
@@ -70,9 +94,11 @@
           <li>A row containing only <kbd>-</kbd> characters becomes a line (<code>msline</code>). Dashes over only some columns make a partial line — use that above digits for a repeating-decimal bar.</li>
           <li>Click the <b>C</b> button at the start of a row to make it a carries row (<code>mscarries</code>). In a carries row the cursor doesn't advance, so a cell can hold two characters (e.g. 12); press <kbd>Space</kbd>, <kbd>Tab</kbd> or an arrow key to move on.</li>
           <li><b>Cross out</b> (<kbd>Ctrl</kbd>+<kbd>/</kbd>) strikes through a digit in a number row (output as <code>mscarry crossout</code>).</li>
+          <li><b>Carry position</b> sets where carries are drawn relative to their digit (<code>mscarries location</code>) and <b>Crossout style</b> sets how crossed-out digits are struck (<code>crossout</code>). Both are remembered in a cookie.</li>
           <li>Numbers are aligned on the decimal point. If no decimal point is typed, the column just right of the right-most digit is used. The column header shows where the decimal point is.</li>
           <li><kbd>Enter</kbd> moves down a row, <kbd>Backspace</kbd> deletes to the left, and pasting multi-line text fills the grid.</li>
-          <li>For long division, type the divisor and quotient in the grid where the chosen layout puts them, leaving an empty cell between the divisor and the dividend (e.g. for <code>4)100</code>: the quotient on the row above, then <kbd>4</kbd>, a blank, <kbd>100</kbd>). The bracket and lines are drawn for you and aren't editable. Choosing a different layout moves the divisor and quotient.</li>
+          <li>Select cells by dragging, or with <kbd>Shift</kbd>+arrow keys (<kbd>Shift</kbd>+<kbd>Space</kbd> selects the whole row, <kbd>Ctrl</kbd>+<kbd>A</kbd> the whole grid). <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> copy or cut the selection, <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes it at the current cell, and <kbd>Delete</kbd> clears it.</li>
+          <li>For long division, type the divisor and quotient in the grid where the chosen layout puts them, leaving an empty cell between the divisor and the dividend (e.g. for <code>4)100</code>: the quotient on the row above, then <kbd>4</kbd>, a blank, <kbd>100</kbd>). The bracket and lines are drawn for you and aren't editable. Typing on a <code>)</code>, <code>:</code>, <code>=</code> or similar adds a digit to the number beside it. Choosing a different layout moves the divisor and quotient.</li>
           <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes and <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes.</li>
           <li>Choosing a layout fills in its template (operator and lines). If you've made changes, you'll be asked before they're replaced.</li>
         </ul>

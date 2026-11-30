@@ -1,4 +1,4 @@
-import { generate, classifyRow, LONGDIV_STYLES, analyzeLongDiv, relayoutLongDiv } from './generate.js';
+import { generate, classifyRow, LONGDIV_STYLES, analyzeLongDiv, relayoutLongDiv, padToMargin, trimToContent, placeInGrid } from './generate.js';
 import { EXAMPLES, TEMPLATE_PADDING } from './examples.js';
 
 // The W3C MathML polyfills (pinned commit). The elementary-math polyfill draws
@@ -19,6 +19,49 @@ const MAX_ROWS = 40;
 const MAX_COLS = 40;
 
 const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------- preferences
+//
+// Carry position (mscarries location) and crossout style, kept in a cookie so
+// they survive reloads.
+
+const PREFS_COOKIE = 'elemMathPrefs';
+const prefs = { carryLocation: 'n', crossout: 'updiagonalstrike' };
+
+function loadPrefs() {
+  const m = document.cookie.match(new RegExp('(?:^|; )' + PREFS_COOKIE + '=([^;]*)'));
+  if (!m) return;
+  try {
+    const saved = JSON.parse(decodeURIComponent(m[1]));
+    for (const key of Object.keys(prefs)) if (typeof saved[key] === 'string') prefs[key] = saved[key];
+  } catch { /* ignore a malformed cookie */ }
+}
+
+function savePrefs() {
+  const value = encodeURIComponent(JSON.stringify(prefs));
+  document.cookie = `${PREFS_COOKIE}=${value}; max-age=${60 * 60 * 24 * 365}; path=/; SameSite=Lax`;
+}
+
+/** Show the carry position and crossout style in the grid. */
+function applyPrefsToGrid() {
+  gridEl.dataset.carryLocation = prefs.carryLocation;
+  gridEl.dataset.crossout = prefs.crossout;
+}
+
+function wirePrefs() {
+  for (const [id, key] of [['carryLocation', 'carryLocation'], ['crossoutStyle', 'crossout']]) {
+    const select = $(id);
+    if (![...select.options].some(o => o.value === prefs[key])) prefs[key] = select.value; // stale cookie value
+    select.value = prefs[key];
+    select.addEventListener('change', () => {
+      prefs[key] = select.value;
+      savePrefs();
+      applyPrefsToGrid();
+      update();
+    });
+  }
+  applyPrefsToGrid();
+}
 const gridEl = $('grid');
 
 // ---------------------------------------------------------------- model
@@ -55,52 +98,69 @@ function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, n));
 }
 
-/** The template for `mode` as grid rows, with blank rows above and below. */
-function templateFor(mode) {
+/**
+ * The template for `mode`, trimmed to what's filled in plus one empty row/column
+ * all round (so it's as compact as possible). loadTemplate places it in the grid.
+ */
+function templateFor(mode, style = state.longdivstyle) {
   const ex = EXAMPLES[mode];
-  const cols = Math.max(ex.cols || 10, ...ex.rows.map(([t]) => [...t].length));
-  const nRows = Math.max(10, ex.rows.length + 2 * TEMPLATE_PADDING);
-  const rows = Array.from({ length: nRows }, () => emptyRow(cols));
+  const cols = Math.max(10, ...ex.rows.map(([t]) => [...t].length));
+  const rows = Array.from({ length: ex.rows.length + 2 * TEMPLATE_PADDING }, () => emptyRow(cols));
   ex.rows.forEach(([text, opts = {}], i) => {
     const row = rows[TEMPLATE_PADDING + i];
     row.carries = !!opts.carries;
     [...text].forEach((ch, c) => { if (ch !== ' ') row.cells[c] = ch; });
     for (const c of opts.strike || []) row.strikes[c] = true;
   });
-  // The long-division example is written for "lefttop"; rearrange it for the current style.
-  if (mode === 'longdiv' && state.longdivstyle !== 'lefttop') {
-    const t = relayoutLongDiv({ rows, cols }, 'lefttop', state.longdivstyle);
-    return { rows: t.rows, cols: t.cols };
-  }
-  return { rows, cols };
+  let t = { rows, cols, shift: { top: 0, left: 0 } };
+  // The long-division example is written for "lefttop"; rearrange it for the style.
+  if (mode === 'longdiv' && style !== 'lefttop') t = relayoutLongDiv(t, 'lefttop', style);
+  // Keep all the template's rows (blank ones are where the user types), trim the columns.
+  const from = TEMPLATE_PADDING + t.shift.top;
+  return trimToContent(t, 1, { from, to: from + ex.rows.length - 1 });
 }
 
+/**
+ * Load a template into the grid, keeping the grid's current size if the
+ * template fits (it's centred), and scroll it into view.
+ */
 function loadTemplate(mode) {
-  const t = templateFor(mode);
+  const block = templateFor(mode);
+  const t = placeInGrid(block, state.rows.length, state.cols);
   state.rows = t.rows;
   state.cols = t.cols;
   syncSizeInputs();
-  state.focus = { r: TEMPLATE_PADDING, c: 0 };
   buildGrid();
   update();
+  revealContent();
 }
 
-/** True when the grid holds nothing the user would lose: it's empty or still the unedited template. */
+/** Scroll so all the filled-in cells are visible (top-left first if they can't all fit). */
+function revealContent() {
+  let r0 = Infinity, r1 = -1, c0 = Infinity, c1 = -1;
+  state.rows.forEach((row, r) => row.cells.forEach((cell, c) => {
+    if (cell) { r0 = Math.min(r0, r); r1 = Math.max(r1, r); c0 = Math.min(c0, c); c1 = Math.max(c1, c); }
+  }));
+  if (r1 < 0) return;
+  const opts = { block: 'nearest', inline: 'nearest' };
+  cellInput(Math.min(r1 + 1, state.rows.length - 1), Math.min(c1 + 1, state.cols - 1))?.scrollIntoView(opts);
+  cellInput(Math.max(r0 - 1, 0), Math.max(c0 - 1, 0))?.scrollIntoView(opts);
+  state.focus = { r: r0, c: c0 };
+  refreshGrid(); // move the grid's Tab stop to the template
+}
+
+/** True when the grid holds nothing the user would lose: it's empty or still the unedited template (wherever it sits). */
 function isPristine() {
-  const blank = { carries: false, cells: [], strikes: [] };
-  const sameRow = (a = blank, b = blank) => {
-    const n = Math.max(a.cells.length, b.cells.length);
-    for (let c = 0; c < n; c++) {
-      if ((a.cells[c] || '') !== (b.cells[c] || '') || !!a.strikes[c] !== !!b.strikes[c]) return false;
-    }
-    return a.carries === b.carries;
-  };
-  const sameRows = (rows) => {
-    const n = Math.max(rows.length, state.rows.length);
-    for (let r = 0; r < n; r++) if (!sameRow(state.rows[r], rows[r])) return false;
-    return true;
-  };
-  return sameRows([]) || sameRows(templateFor(state.mode).rows);
+  const mine = trimToContent({ rows: state.rows, cols: state.cols }, 0);
+  if (mine.rows.length === 0) return true;
+  const tmpl = trimToContent(templateFor(state.mode), 0);
+  if (mine.rows.length !== tmpl.rows.length || mine.cols !== tmpl.cols) return false;
+  return mine.rows.every((a, r) => {
+    const b = tmpl.rows[r];
+    return a.carries === b.carries &&
+      a.cells.every((x, c) => x === b.cells[c]) &&
+      a.strikes.every((x, c) => !!x === !!b.strikes[c]);
+  });
 }
 
 const MODE_NAMES = {
@@ -191,6 +251,7 @@ function updateUndoButtons() {
 
 function buildGrid() {
   gridEl.replaceChildren();
+  sel = null;
 
   const head = document.createElement('thead');
   const hr = document.createElement('tr');
@@ -244,6 +305,8 @@ function buildGrid() {
       input.addEventListener('keydown', onKeyDown);
       input.addEventListener('input', onInput);
       input.addEventListener('paste', onPaste);
+      input.addEventListener('mousedown', onCellMouseDown);
+      input.addEventListener('mouseenter', onCellMouseEnter);
       input.addEventListener('focus', () => {
         state.focus = { r, c };
         gridEl.querySelectorAll('input.cell[tabindex="0"]').forEach(el => { el.tabIndex = -1; });
@@ -292,7 +355,8 @@ function refreshGrid() {
       const td = input.parentElement;
       for (const side of ['top', 'bottom', 'left', 'right']) td.classList.toggle(`ld-${side}`, !!sides && sides.has(side));
       // ")" and "(" are drawn by CSS on the cell, not as text
-      td.classList.toggle('ld-rparen', !!d && d.kind === 'rparen');
+      td.classList.toggle('ld-rparen', !!d && (d.kind === 'rparen' || d.kind === 'rparenTop'));
+      td.classList.toggle('ld-rparen-top', !!d && d.kind === 'rparenTop');
       td.classList.toggle('ld-lparen', !!d && d.kind === 'lparen');
     });
   });
@@ -305,7 +369,7 @@ function refreshGrid() {
 }
 
 const ROW_KIND_LABEL = { carries: ' (carries)', line: ' (line)' };
-const DECO_LABEL = { rparen: 'division bracket', lparen: 'opening bracket' };
+const DECO_LABEL = { rparen: 'division bracket', rparenTop: 'division bracket', lparen: 'opening bracket' };
 
 function markFocusRow() {
   gridEl.querySelectorAll('tbody tr').forEach(tr =>
@@ -342,6 +406,18 @@ function focusCell(r, c) {
   if (input) input.focus();
 }
 
+/**
+ * After the grid grows, scroll so the new rows/columns are in view.
+ * `at` says where they were added: rows at the 'top' or 'bottom', columns on the 'left' or 'right'.
+ */
+function revealGrowth(prevRows, prevCols, { rowsAt = 'bottom', colsAt = 'right' } = {}) {
+  const r = state.rows.length > prevRows ? (rowsAt === 'top' ? 0 : state.rows.length - 1) : state.focus.r;
+  const c = state.cols > prevCols ? (colsAt === 'left' ? 0 : state.cols - 1) : state.focus.c;
+  if (state.rows.length === prevRows && state.cols === prevCols) return;
+  cellInput(clamp(r, 0, state.rows.length - 1), clamp(c, 0, state.cols - 1))
+    ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
 function normalizeChar(ch) {
   if (ch === '*') return '×';
   return ch;
@@ -355,29 +431,170 @@ function setCell(r, c, value) {
   update();
 }
 
+// ------------------------------------------------------------ selection
+//
+// A rectangular block of cells (usually part or all of one row). Shift+arrows,
+// Shift+Home/End, Shift+Space (whole row), Ctrl+A (whole grid) or dragging with
+// the mouse select; Ctrl+C / Ctrl+X copy or cut it as plain text (one character
+// per cell, spaces for empty cells), and pasting puts text at its top-left.
+
+let sel = null; // { ar, ac, fr, fc }: anchor and far corner
+let dragAnchor = null;
+
+function selRect() {
+  if (!sel) return null;
+  return {
+    r0: Math.min(sel.ar, sel.fr), r1: Math.max(sel.ar, sel.fr),
+    c0: Math.min(sel.ac, sel.fc), c1: Math.max(sel.ac, sel.fc),
+  };
+}
+
+function setSelection(ar, ac, fr, fc) {
+  sel = ar === fr && ac === fc ? null : { ar, ac, fr, fc };
+  renderSelection();
+}
+
+function clearSelection() {
+  if (!sel) return;
+  sel = null;
+  renderSelection();
+}
+
+/** Move the focus to (r, c), extending the selection from its anchor (or the current cell). */
+function extendSelectionTo(r, c) {
+  const [ar, ac] = sel ? [sel.ar, sel.ac] : [state.focus.r, state.focus.c];
+  r = clamp(r, 0, state.rows.length - 1);
+  c = clamp(c, 0, state.cols - 1);
+  focusCell(r, c);
+  setSelection(ar, ac, r, c);
+}
+
+function renderSelection() {
+  const s = selRect();
+  gridEl.querySelectorAll('tbody td:not(.rowhead)').forEach(td => {
+    const input = td.firstElementChild;
+    const r = Number(input.dataset.r), c = Number(input.dataset.c);
+    td.classList.toggle('selected', !!s && r >= s.r0 && r <= s.r1 && c >= s.c0 && c <= s.c1);
+  });
+  $('gridStatus').textContent = !s ? ''
+    : s.r0 === s.r1 ? `Selected row ${s.r0 + 1}, columns ${s.c0 + 1} to ${s.c1 + 1}`
+    : `Selected rows ${s.r0 + 1} to ${s.r1 + 1}, columns ${s.c0 + 1} to ${s.c1 + 1}`;
+}
+
+/** The selection, or just the current cell. */
+function activeRect() {
+  return selRect() || { r0: state.focus.r, r1: state.focus.r, c0: state.focus.c, c1: state.focus.c };
+}
+
+function rectText(s) {
+  const lines = [];
+  for (let r = s.r0; r <= s.r1; r++) {
+    let line = '';
+    for (let c = s.c0; c <= s.c1; c++) line += state.rows[r].cells[c] || ' ';
+    lines.push(line.replace(/\s+$/, ''));
+  }
+  return lines.join('\n');
+}
+
+function clearRect(s) {
+  checkpoint();
+  for (let r = s.r0; r <= s.r1; r++) {
+    for (let c = s.c0; c <= s.c1; c++) {
+      state.rows[r].cells[c] = '';
+      state.rows[r].strikes[c] = false;
+    }
+  }
+  refreshGrid();
+  update();
+}
+
+function onCopy(e) {
+  if (!gridEl.contains(document.activeElement)) return;
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', rectText(activeRect()));
+}
+
+function onCut(e) {
+  if (!gridEl.contains(document.activeElement)) return;
+  e.preventDefault();
+  const s = activeRect();
+  e.clipboardData.setData('text/plain', rectText(s));
+  clearRect(s);
+  clearSelection();
+}
+
+function onCellMouseDown(e) {
+  if (e.button !== 0) return;
+  e.preventDefault(); // focus and selection are managed here
+  const r = Number(e.target.dataset.r), c = Number(e.target.dataset.c);
+  if (e.shiftKey) {
+    extendSelectionTo(r, c);
+  } else {
+    clearSelection();
+    focusCell(r, c);
+  }
+  dragAnchor = sel ? [sel.ar, sel.ac] : [r, c];
+}
+
+function onCellMouseEnter(e) {
+  if (!dragAnchor || !(e.buttons & 1)) return;
+  const r = Number(e.target.dataset.r), c = Number(e.target.dataset.c);
+  focusCell(r, c);
+  setSelection(dragAnchor[0], dragAnchor[1], r, c);
+}
+
+// ------------------------------------------------------------- keyboard
+
 function onKeyDown(e) {
   const r = Number(e.target.dataset.r);
   const c = Number(e.target.dataset.c);
   const row = state.rows[r];
+  const ctrl = e.ctrlKey || e.metaKey;
 
-  if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+  if (ctrl && e.key === '/') {
     e.preventDefault();
     toggleStrike();
     return;
   }
-  if (e.ctrlKey || e.metaKey || e.altKey) return; // undo/redo are handled at the document level
+  if (ctrl && e.key.toLowerCase() === 'a') {
+    e.preventDefault();
+    setSelection(0, 0, state.rows.length - 1, state.cols - 1);
+    return;
+  }
+  if (ctrl || e.altKey) return; // copy/cut/paste events and undo/redo are handled elsewhere
+
+  if (e.shiftKey) {
+    const target = {
+      ArrowLeft: [r, c - 1], ArrowRight: [r, c + 1], ArrowUp: [r - 1, c], ArrowDown: [r + 1, c],
+      Home: [r, 0], End: [r, state.cols - 1],
+    }[e.key];
+    if (target) {
+      e.preventDefault();
+      extendSelectionTo(...target);
+      return;
+    }
+    if (e.key === ' ') { // whole row
+      e.preventDefault();
+      setSelection(r, 0, r, state.cols - 1);
+      return;
+    }
+  }
 
   switch (e.key) {
-    case 'ArrowLeft': e.preventDefault(); focusCell(r, c - 1); return;
-    case 'ArrowRight': e.preventDefault(); focusCell(r, c + 1); return;
-    case 'ArrowUp': e.preventDefault(); focusCell(r - 1, c); return;
-    case 'ArrowDown': e.preventDefault(); focusCell(r + 1, c); return;
-    case 'Home': e.preventDefault(); focusCell(r, 0); return;
-    case 'End': e.preventDefault(); focusCell(r, state.cols - 1); return;
-    case 'Enter': e.preventDefault(); focusCell(r + 1, c); return;
+    case 'ArrowLeft': e.preventDefault(); clearSelection(); focusCell(r, c - 1); return;
+    case 'ArrowRight': e.preventDefault(); clearSelection(); focusCell(r, c + 1); return;
+    case 'ArrowUp': e.preventDefault(); clearSelection(); focusCell(r - 1, c); return;
+    case 'ArrowDown': e.preventDefault(); clearSelection(); focusCell(r + 1, c); return;
+    case 'Home': e.preventDefault(); clearSelection(); focusCell(r, 0); return;
+    case 'End': e.preventDefault(); clearSelection(); focusCell(r, state.cols - 1); return;
+    case 'Enter': e.preventDefault(); clearSelection(); focusCell(r + 1, c); return;
+    case 'Escape': clearSelection(); return;
     case 'Backspace':
       e.preventDefault();
-      if (row.cells[c]) {
+      if (sel) {
+        clearRect(selRect());
+        clearSelection();
+      } else if (row.cells[c]) {
         setCell(r, c, row.carries ? row.cells[c].slice(0, -1) : '');
       } else if (c > 0) {
         setCell(r, c - 1, '');
@@ -386,6 +603,11 @@ function onKeyDown(e) {
       return;
     case 'Delete':
       e.preventDefault();
+      if (sel) {
+        clearRect(selRect());
+        clearSelection();
+        return;
+      }
       if (row.strikes[c]) {
         checkpoint();
         row.strikes[c] = false;
@@ -396,6 +618,7 @@ function onKeyDown(e) {
       return;
     case ' ':
       e.preventDefault();
+      clearSelection();
       if (!row.carries) setCell(r, c, '');
       focusCell(r, c + 1);
       return;
@@ -403,8 +626,10 @@ function onKeyDown(e) {
 
   if (e.key.length === 1) {
     e.preventDefault();
-    if (e.target.readOnly) return; // long-division decoration (")", divisor, quotient)
+    clearSelection();
     const ch = normalizeChar(e.key);
+    if (insertAtLongDivSeparator(r, c, ch, e.target.readOnly)) return;
+    if (e.target.readOnly) return; // other long-division decorations
     if (row.carries) {
       // Carries can be two characters (e.g. a borrowed "12"); don't auto-advance.
       const cur = e.target.selectionStart === 0 && e.target.selectionEnd === e.target.value.length ? '' : row.cells[c];
@@ -415,6 +640,70 @@ function onKeyDown(e) {
       focusCell(r, c + 1);
     }
   }
+}
+
+/**
+ * Long division: the dividend's row holds the dividend, the divisor (and, in the
+ * one-line styles, the quotient) separated by single empty cells, some showing
+ * ")", ":", "=" etc. Typing on such a separator adds a digit to the number
+ * beside it instead of joining the numbers together:
+ *   - left of the dividend, the divisor grows: everything to the left moves left;
+ *   - right of the dividend, the number before the separator grows: everything
+ *     to the right moves right.
+ * The dividend's left edge never moves, so the working below stays lined up.
+ * Returns true if it handled the key.
+ */
+function insertAtLongDivSeparator(r, c, ch, isDecoration) {
+  if (state.mode !== 'longdiv') return false;
+  const row = state.rows[r];
+  if (row.cells[c]) return false;
+  const a = analyzeLongDiv(state.rows, state.longdivstyle);
+  if (!a || a.d !== r) return false;
+  const between = c > 0 && row.cells[c - 1] && row.cells[c + 1];
+  if (!isDecoration && !between) return false;
+
+  checkpoint();
+  if (c < a.dividend.L) {
+    if (row.cells[0]) { // no room on the left: add a column
+      if (!growColumns(1, 0)) return true;
+      c += 1;
+    }
+    const rw = state.rows[r];
+    rw.cells.shift();
+    rw.cells.splice(c - 1, 0, ch);
+    rw.strikes.shift();
+    rw.strikes.splice(c - 1, 0, false);
+    refreshGrid();
+    update();
+    focusCell(r, c); // stay on the separator so more digits keep extending the divisor
+  } else {
+    if (row.cells[state.cols - 1] && !growColumns(0, 1)) return true;
+    const rw = state.rows[r];
+    rw.cells.splice(c, 0, ch);
+    rw.cells.pop();
+    rw.strikes.splice(c, 0, false);
+    rw.strikes.pop();
+    refreshGrid();
+    update();
+    focusCell(r, c + 1); // the separator moved here
+  }
+  return true;
+}
+
+/** Add empty columns on the left/right of every row. Returns false if the grid is at its maximum width. */
+function growColumns(left, right) {
+  if (state.cols + left + right > MAX_COLS) return false;
+  const prevCols = state.cols;
+  for (const row of state.rows) {
+    row.cells = [...Array(left).fill(''), ...row.cells, ...Array(right).fill('')];
+    row.strikes = [...Array(left).fill(false), ...row.strikes, ...Array(right).fill(false)];
+  }
+  state.cols += left + right;
+  state.focus.c += left;
+  syncSizeInputs();
+  buildGrid();
+  revealGrowth(state.rows.length, prevCols, { colsAt: left ? 'left' : 'right' });
+  return true;
 }
 
 // Fallback for input that doesn't come through keydown (IME, mobile keyboards).
@@ -431,15 +720,20 @@ function onPaste(e) {
   if (!text) return;
   e.preventDefault();
   checkpoint();
-  const r0 = Number(e.target.dataset.r);
-  const c0 = Number(e.target.dataset.c);
+  // Paste at the top-left of the selection, or at the current cell.
+  const s = selRect();
+  const r0 = s ? s.r0 : Number(e.target.dataset.r);
+  const c0 = s ? s.c0 : Number(e.target.dataset.c);
+  clearSelection();
   const lines = text.replace(/\r/g, '').replace(/\n$/, '').split('\n');
   const needRows = r0 + lines.length;
   const needCols = c0 + Math.max(...lines.map(l => [...l].length));
   if (needRows > state.rows.length || needCols > state.cols) {
+    const prevRows = state.rows.length, prevCols = state.cols;
     resize(Math.max(needRows, state.rows.length), Math.max(needCols, state.cols));
     syncSizeInputs();
     buildGrid();
+    revealGrowth(prevRows, prevCols);
   }
   lines.forEach((line, i) => {
     [...line].forEach((ch, j) => {
@@ -506,7 +800,8 @@ function computeDecorations() {
   const qR = quotient && quotient.row < d ? quotient.R : -Infinity;
   switch (style) {
     case 'lefttop':
-      sym(d, L - 1, '', 'rparen');
+      // the ")" cell draws its own short piece of the line, ending where the arc starts
+      sym(d, L - 1, '', 'rparenTop');
       hline(d, L, Math.max(R, qR), 'top');
       break;
     case 'stackedleftlinetop':
@@ -572,7 +867,7 @@ let lastMathML = '';
 function render() {
   const { mathml, decimal, warnings } = generate(
     { rows: state.rows, cols: state.cols },
-    { mode: state.mode, longdivstyle: state.longdivstyle });
+    { mode: state.mode, longdivstyle: state.longdivstyle, carryLocation: prefs.carryLocation, crossout: prefs.crossout });
   decorations = computeDecorations();
   refreshGrid();
 
@@ -601,8 +896,12 @@ function render() {
 
 // ------------------------------------------------- long division styles
 
+// The button shows a compact sample. The list adds a little working below the
+// dividend, which is what tells the three "stacked right" layouts apart.
 const LD_SAMPLE = (style) =>
   `<math><mlongdiv longdivstyle="${style}"><mn>3</mn><mn>145</mn><mn>435</mn></mlongdiv></math>`;
+const LD_LIST_SAMPLE = (style) =>
+  `<math><mlongdiv longdivstyle="${style}"><mn>3</mn><mn>4</mn><mn>12</mn><mn>12</mn><msline/><mn>0</mn></mlongdiv></math>`;
 
 // Spoken/tooltip descriptions: the picker shows pictures, not the attribute names.
 const LD_DESCRIPTIONS = {
@@ -628,7 +927,7 @@ function buildLongDivList() {
     li.dataset.style = style;
     li.title = LD_DESCRIPTIONS[style];
     li.setAttribute('aria-label', LD_DESCRIPTIONS[style]);
-    li.innerHTML = `<span class="ld-preview" aria-hidden="true">${LD_SAMPLE(style)}</span>`;
+    li.innerHTML = `<span class="ld-preview" aria-hidden="true">${LD_LIST_SAMPLE(style)}</span>`;
     li.addEventListener('click', () => chooseLongDivStyle(style));
     list.appendChild(li);
   });
@@ -650,14 +949,23 @@ function chooseLongDivStyle(style) {
   closeLongDivList();
   const from = state.longdivstyle;
   if (style !== from || state.mode !== 'longdiv') checkpoint();
-  if (state.mode === 'longdiv' && style !== from) {
+  if (state.mode === 'longdiv' && style !== from && isPristine()) {
+    // Untouched example: just show the new style's own (compact) version of it.
+    state.longdivstyle = style;
+    loadTemplate('longdiv');
+  } else if (state.mode === 'longdiv' && style !== from) {
     // Move the divisor and quotient to where the new style puts them.
-    const t = relayoutLongDiv({ rows: state.rows, cols: state.cols }, from, style);
+    const prevRows = state.rows.length, prevCols = state.cols;
+    const moved = relayoutLongDiv({ rows: state.rows, cols: state.cols }, from, style);
+    // keep a free row/column around everything, as the templates do
+    const padded = padToMargin(moved, 1);
+    const t = { ...padded, shift: { top: moved.shift.top + padded.added.top, left: moved.shift.left + padded.added.left } };
     state.rows = t.rows;
     state.cols = t.cols;
     state.focus = { r: state.focus.r + t.shift.top, c: state.focus.c + t.shift.left };
     syncSizeInputs();
     buildGrid();
+    revealGrowth(prevRows, prevCols, { rowsAt: t.shift.top ? 'top' : 'bottom', colsAt: t.shift.left ? 'left' : 'right' });
   }
   state.longdivstyle = style;
   updateLongDivButton();
@@ -670,6 +978,12 @@ function openLongDivList() {
   const list = $('ldStyleList');
   list.hidden = false;
   $('ldStyleButton').setAttribute('aria-expanded', 'true');
+  // Keep the whole popup on screen: slide it left if it would run off the right edge.
+  list.style.left = '0px';
+  const rect = list.getBoundingClientRect();
+  const margin = 8;
+  const overflowRight = rect.right - (document.documentElement.clientWidth - margin);
+  if (overflowRight > 0) list.style.left = `${-Math.min(overflowRight, rect.left - margin)}px`;
   const i = Math.max(0, LONGDIV_STYLES.indexOf(state.longdivstyle));
   setActiveOption(i);
   list.focus();
@@ -695,7 +1009,8 @@ function wireLongDivDropdown() {
   const list = $('ldStyleList');
   btn.addEventListener('click', () => (list.hidden ? openLongDivList() : closeLongDivList()));
   list.addEventListener('keydown', (e) => {
-    const cols = 2; // the popup is a two-column grid
+    // the popup is a grid; arrow up/down move by a whole row of it
+    const cols = getComputedStyle(list).gridTemplateColumns.split(' ').length;
     switch (e.key) {
       case 'ArrowDown': e.preventDefault(); setActiveOption(activeOption + cols); break;
       case 'ArrowUp': e.preventDefault(); setActiveOption(activeOption - cols); break;
@@ -782,17 +1097,21 @@ function init() {
 
   $('nRows').addEventListener('change', () => {
     checkpoint();
+    const prevRows = state.rows.length;
     resize(Number($('nRows').value), state.cols);
     syncSizeInputs();
     buildGrid();
     update();
+    revealGrowth(prevRows, state.cols);
   });
   $('nCols').addEventListener('change', () => {
     checkpoint();
+    const prevCols = state.cols;
     resize(state.rows.length, Number($('nCols').value));
     syncSizeInputs();
     buildGrid();
     update();
+    revealGrowth(state.rows.length, prevCols);
   });
   $('insertRow').addEventListener('click', () => {
     checkpoint();
@@ -826,6 +1145,11 @@ function init() {
   $('redo').addEventListener('click', redo);
   $('copyMathML').addEventListener('click', copyMathML);
   wireLongDivDropdown();
+  loadPrefs();
+  wirePrefs();
+  document.addEventListener('copy', onCopy);
+  document.addEventListener('cut', onCut);
+  document.addEventListener('mouseup', () => { dragAnchor = null; });
 
   // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z
   document.addEventListener('keydown', (e) => {

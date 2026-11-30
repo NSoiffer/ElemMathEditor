@@ -37,19 +37,17 @@ export const EXAMPLES = {
       [''],
     ],
   },
+  // 0.18 with the bar over the repeating "18"
   repeating: {
     rows: [
-      ['      ---'],
-      [''],
+      ['      --'],
+      ['    0.18'],
     ],
   },
   // Long division is a worked example (100 ÷ 4 = 25) rather than a blank template.
   // It is laid out for "lefttop" (quotient above, divisor left of the dividend
   // with a gap for the ")"); other styles get it rearranged by relayoutLongDiv.
-  // `cols` leaves room on both sides so that every style (divisor/quotient on
-  // the left, right, or inline) fits without the grid having to grow.
   longdiv: {
-    cols: 14,
     rows: [
       ['       25'],
       ['    4 100'],

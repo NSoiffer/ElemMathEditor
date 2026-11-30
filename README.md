@@ -17,7 +17,7 @@ The [editor is live on github.io]( https://nsoiffer.github.io/ElemMathEditor/)
 Pick **Addition**, **Subtraction**, **Multiplication**, **Repeating decimal** or
 **Long division** at the top. Each one loads a starter template with the operator and lines
 already in place. If you've changed the grid, you're asked before it's replaced. You can
-load the template again at any time with **Load template**.
+reset the grid to the template at any time with **Reset template**.
 
 For long division, the picture next to the radio buttons opens a list of the ten
 `longdivstyle` layouts, shown as pictures. Choosing one changes the layout and moves the
@@ -34,7 +34,11 @@ divisor and quotient in the grid to match.
   a borrowed `12`), so the cursor doesn't move on by itself. Use <kbd>Space</kbd>,
   <kbd>Tab</kbd> or an arrow key.
 - **Cross out:** **Cross out** (or <kbd>Ctrl</kbd>+<kbd>/</kbd>) strikes through the
-  current digit. It's output as `mscarry crossout="updiagonalstrike"` above that digit.
+  current digit. It's output as `mscarry crossout="…"` above that digit.
+- **Carry position and crossout style:** the pull-downs to the left of the grid set where carries
+  are drawn relative to their digit (`mscarries location`: above, below, left, right or a corner)
+  and how crossed-out digits are struck (`crossout`: up or down diagonal, both, vertical or
+  horizontal). Both settings are remembered in a cookie.
 - **Decimal alignment:** numbers line up on their decimal points. If no decimal point is
   typed, numbers line up on their right edges. The red marker over the grid shows which
   column the editor is using, and each row gets the `position` needed to reproduce the grid
@@ -58,7 +62,9 @@ example, the default layout (divisor on the left, quotient on top) for 100 ÷ 4 
 ```
 
 The editor draws the bracket and lines around the dividend for you; those cells can't be
-edited. Put the steps of the working below the dividend.
+edited. Typing on a separator such as `)`, `:` or `=` adds a digit to the number next to
+it (the other numbers on that row move over to make room). Put the steps of the working
+below the dividend.
 
 ### Keys and tools
 
@@ -73,8 +79,17 @@ edited. Put the steps of the working below the dividend.
 | <kbd>Tab</kbd> | Leave the grid |
 
 The tools to the left of the grid change the number of rows and columns, insert or delete
-the current row, cross out a cell, load the template, and clear the grid. Pasting
+the current row, cross out a cell, reset the template, and clear the grid. Pasting
 multi-line text fills the grid starting at the current cell.
+
+### Selecting, copying and pasting
+
+Drag across cells, or hold <kbd>Shift</kbd> with the arrow keys (or <kbd>Home</kbd>/<kbd>End</kbd>),
+to select part of a row or a block of rows. <kbd>Shift</kbd>+<kbd>Space</kbd> selects the whole
+row and <kbd>Ctrl</kbd>+<kbd>A</kbd> the whole grid. <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the
+selection and <kbd>Ctrl</kbd>+<kbd>X</kbd> cuts it. <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes at the
+current cell (or at the top-left of a selection). <kbd>Delete</kbd> or <kbd>Backspace</kbd> clears it.
+Copied text is plain text, one character per cell, so it can also be pasted into other programs.
 
 ### Preview
 
