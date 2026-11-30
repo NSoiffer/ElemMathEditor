@@ -8,6 +8,8 @@ You type the problem into a grid the way you would write it on paper. The editor
 the MathML, and a preview next to the grid shows how it renders. **Copy MathML** puts the
 markup on the clipboard.
 
+The [editor is live on github.io]([url](https://github.com/NSoiffer/ElemMathEditor))
+
 ## Using the editor
 
 ### Choose a layout
