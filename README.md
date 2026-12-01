@@ -36,15 +36,16 @@ divisor and quotient in the grid to match.
 - **Cross out:** **Cross out** (or <kbd>Ctrl</kbd>+<kbd>/</kbd>) strikes through the
   current digit. It's output as `mscarry crossout="…"` above that digit.
 - **Carry position and crossout style:** each carry has its own position relative to its digit
-  (`mscarry location`: above, below, left, right or a corner). The **Carry position** pull-down
-  sets the position for new carries, and also changes the selected carries (or the carry the
-  cursor is on). **Crossout style** sets how crossed-out digits are struck (`crossout`: up or down
-  diagonal, both, vertical or horizontal). Both settings are remembered in a cookie.
+  (`mscarry location`: above, below, left, right or a corner), and each crossed-out digit its own
+  style (`crossout`: up or down diagonal, both, vertical or horizontal). The **Carry position** and
+  **Crossout style** pull-downs set these for new carries and crossouts, and also change the
+  selected ones (or the one the cursor is on). Both settings are remembered in a cookie.
 - **Right-click menu:** right-click a cell (or press the Menu key or Shift+F10).
   **Carry ▸** lists the positions: picking one moves that digit's carry there, or puts the cursor
   in the carry spot above the digit (adding a carries row if there isn't one). **Cross out ▸**
-  lists the crossout styles: picking one crosses the digit out in that style. Either choice also
-  becomes the setting on the left. The menu also has Cut / Copy / Paste / Clear.
+  lists the crossout styles: picking one crosses the digit out in that style (or restyles just that
+  digit). Neither changes any other carry or crossout; the choice also becomes the setting on the
+  left for new ones. The menu also has Cut / Copy / Paste / Clear.
 - **Decimal alignment:** numbers line up on their decimal points. If no decimal point is
   typed, numbers line up on their right edges. The red marker over the grid shows which
   column the editor is using, and each row gets the `position` needed to reproduce the grid
@@ -111,10 +112,9 @@ What it handles: `mn`, `mo`, `mi`, `mtext` and `none` in rows; `msrow`, `msgroup
 
 Limits: anything other than simple text inside a row (such as `mfrac` or `menclose`) and a
 decimal point other than `.` are rejected. Attributes that only affect appearance
-(`charspacing`, `mslinethickness`, colors, …) are dropped, a problem can have only one
-crossout style (carry positions are kept for each carry), and `msgroup` comes back out as
-per-row `position`. After an
-import, a note lists anything that couldn't be kept exactly.
+(`charspacing`, `mslinethickness`, colors, …) are dropped, and `msgroup` comes back out as
+per-row `position`. Carry positions and crossout styles are kept for each carry and digit. After
+an import, a note lists anything that couldn't be kept exactly.
 
 ### Preview
 

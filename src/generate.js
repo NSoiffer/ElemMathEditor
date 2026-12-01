@@ -4,6 +4,7 @@
 // Grid model:
 //   { rows: [{ carries: boolean, cells: string[], strikes: boolean[], locs?: string[] }], cols: number }
 //   locs (carries rows only, optional): each carry's position (mscarry location); missing = "n"
+//   strikes[c]: false, or the crossout style for that digit (true = opts.crossout)
 // Options:
 //   { mode: 'addition'|'subtraction'|'multiplication'|'repeating'|'longdiv',
 //     longdivstyle, divisor, result }
@@ -263,7 +264,8 @@ export function generate(model, opts = {}) {
       // An mscarry states its location whenever it isn't "n": the polyfill doesn't
       // let mscarry inherit the location of its mscarries.
       const locAttr = loc !== DEFAULT_LOCATION || loc !== rowLoc ? ` location="${escapeXml(loc)}"` : '';
-      if (strikes[i]) kids.push(`<mscarry${locAttr} crossout="${escapeXml(crossout)}">${inner}</mscarry>`);
+      const style = typeof strikes[i] === 'string' ? strikes[i] : crossout;
+      if (strikes[i]) kids.push(`<mscarry${locAttr} crossout="${escapeXml(style)}">${inner}</mscarry>`);
       else if (loc !== rowLoc) kids.push(`<mscarry${locAttr}>${inner}</mscarry>`);
       else kids.push(inner);
     }
@@ -277,7 +279,7 @@ export function generate(model, opts = {}) {
       const n = nextNonEmpty(i);
       let strikes = new Array(r.cells.length).fill(false);
       if (n >= 0 && rows[n].kind === 'content') {
-        strikes = rows[n].strikes.map(Boolean);
+        strikes = rows[n].strikes.slice();
         carriesEmitted.add(n);
       } else {
         warnings.push(`Row ${i + 1} is a carries row but the row after it is not a number row.`);
@@ -302,7 +304,7 @@ export function generate(model, opts = {}) {
 
     // content row
     if (!carriesEmitted.has(i) && r.strikes.some(Boolean)) {
-      emitCarries(new Array(r.cells.length).fill(''), r.strikes.map(Boolean));
+      emitCarries(new Array(r.cells.length).fill(''), r.strikes.slice());
     }
     const a = contentInfo.get(i);
     if (a.L < 0) return;

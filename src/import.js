@@ -14,7 +14,7 @@
 //   - stackalign="decimalpoint" (the default) or "right"
 //   - mstyle is unwrapped; its attributes, charspacing, charalign,
 //     mslinethickness, scriptsizemultiplier and colors are ignored
-//   - one crossout style for the whole problem (carry positions are kept per carry)
+//   - carry positions and crossout styles are kept for each carry / crossed-out digit
 //   - msgroup is flattened (it comes back out as per-row `position`)
 
 import { relayoutLongDiv, LONGDIV_STYLES } from './generate.js';
@@ -341,7 +341,7 @@ export function importStack(stack) {
         row.cells.forEach((c, k) => { if (c.text) r.locs[col(c.p)] = row.locList[k] || 'n'; });
         pendingCrossouts = row.crossouts;
       } else if (pendingCrossouts) {
-        for (const p of pendingCrossouts.keys()) r.strikes[col(p)] = true;
+        for (const [p, style] of pendingCrossouts) r.strikes[col(p)] = style;
         pendingCrossouts = null;
       }
       if (row.kind === 'content' && r.cells.filter(Boolean).every(t => /^[-_‒–—−]$/.test(t)) && r.cells.some(Boolean)) {
@@ -362,8 +362,12 @@ export function importStack(stack) {
     rows.forEach(r => (r.locList || []).forEach(l => { if (l) counts.set(l, (counts.get(l) || 0) + 1); }));
     result.carryLocation = [...counts].sort((a, b) => b[1] - a[1])[0][0];
   }
-  if (crossoutStyles.size > 1) warn('More than one crossout style is used; the first one is used for all of them.');
-  if (crossoutStyles.size) result.crossout = [...crossoutStyles][0];
+  // The most common crossout style becomes the setting for new crossouts.
+  if (crossoutStyles.size) {
+    const counts = new Map();
+    out.forEach(r => r.strikes.forEach(st => { if (typeof st === 'string') counts.set(st, (counts.get(st) || 0) + 1); }));
+    result.crossout = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || [...crossoutStyles][0];
+  }
 
   if (isLongDiv) {
     result.mode = 'longdiv';

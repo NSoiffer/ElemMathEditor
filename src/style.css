@@ -214,10 +214,11 @@ td.point-edge { box-shadow: inset -1px 0 0 rgba(192, 48, 74, .4); }
   background-image: var(--up);
 }
 /* the crossout style picked on the left */
-.grid[data-crossout="downdiagonalstrike"] .cell.struck { background-image: var(--down); }
-.grid[data-crossout="updiagonalstrike downdiagonalstrike"] .cell.struck { background-image: var(--up), var(--down); }
-.grid[data-crossout="verticalstrike"] .cell.struck { background-image: var(--vert); }
-.grid[data-crossout="horizontalstrike"] .cell.struck { background-image: var(--horiz); }
+/* each crossed-out digit shows its own style */
+.cell.struck[data-crossout="downdiagonalstrike"] { background-image: var(--down); }
+.cell.struck[data-crossout="updiagonalstrike downdiagonalstrike"] { background-image: var(--up), var(--down); }
+.cell.struck[data-crossout="verticalstrike"] { background-image: var(--vert); }
+.cell.struck[data-crossout="horizontalstrike"] { background-image: var(--horiz); }
 
 /* long-division decorations: read-only cells and CSS lines */
 .cell.deco {

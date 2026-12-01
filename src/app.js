@@ -43,9 +43,34 @@ function savePrefs() {
   document.cookie = `${PREFS_COOKIE}=${value}; max-age=${60 * 60 * 24 * 365}; path=/; SameSite=Lax`;
 }
 
-/** Show the crossout style in the grid (carries show their own position). */
-function applyPrefsToGrid() {
-  gridEl.dataset.crossout = prefs.crossout;
+/** Carries and crossouts show their own position/style, so nothing grid-wide to do. */
+function applyPrefsToGrid() {}
+
+/** A crossed-out digit's style ('' if it isn't crossed out). */
+function strikeStyle(row, c) {
+  const st = row.strikes[c];
+  return !st || row.carries ? '' : typeof st === 'string' ? st : prefs.crossout;
+}
+
+/** Crossed-out digits the Crossout style setting should change: the selected ones, or the current one. */
+function crossoutTargets() {
+  const s = selRect() || { r0: state.focus.r, r1: state.focus.r, c0: state.focus.c, c1: state.focus.c };
+  const out = [];
+  for (let r = s.r0; r <= s.r1; r++) {
+    const row = state.rows[r];
+    if (!row || row.carries) continue;
+    for (let c = s.c0; c <= s.c1; c++) if (row.strikes[c]) out.push([r, c]);
+  }
+  return out;
+}
+
+function setCrossoutStyle(targets, style) {
+  const changing = targets.filter(([r, c]) => strikeStyle(state.rows[r], c) !== style);
+  if (!changing.length) return;
+  checkpoint();
+  for (const [r, c] of changing) state.rows[r].strikes[c] = style;
+  refreshGrid();
+  update();
 }
 
 // ------------------------------------------------------ carry positions
@@ -124,6 +149,7 @@ function wirePrefs() {
       // The carry position is also applied to the selected carries (or the carry
       // the cursor was last on), so an existing carry can be moved.
       if (key === 'carryLocation') setCarryLocation(carryTargets(), select.value);
+      else setCrossoutStyle(crossoutTargets(), select.value);
       applyPrefsToGrid();
       update();
     });
@@ -425,10 +451,11 @@ function cellMenuItems() {
     },
   }));
   const crossItems = [...$('crossoutStyle').options].map(o => ({
-    label: o.textContent, role: 'menuitemradio', checked: struck && prefs.crossout === o.value,
+    label: o.textContent, role: 'menuitemradio', checked: struck && strikeStyle(row, c) === o.value,
     run: () => {
-      setPref('crossout', o.value);
-      if (!struck) toggleStrike(r, c);
+      setPref('crossout', o.value); // the style for new crossouts
+      if (struck) setCrossoutStyle([[r, c]], o.value); // only this digit
+      else toggleStrike(r, c);
     },
   }));
   if (struck) crossItems.push({ separator: true }, { label: 'No crossout', role: 'menuitem', run: () => toggleStrike(r, c) });
@@ -784,6 +811,7 @@ function refreshGrid() {
       input.classList.toggle('deco', !!d);
       const struck = !!row.strikes[c] && !row.carries;
       input.classList.toggle('struck', struck);
+      input.dataset.crossout = struck ? strikeStyle(row, c) : '';
       input.tabIndex = r === state.focus.r && c === state.focus.c ? 0 : -1;
       const loc = row.carries && row.cells[c] ? carryLoc(row, c) : '';
       input.dataset.loc = loc;
@@ -1239,7 +1267,7 @@ function toggleStrike(r = state.focus.r, c = state.focus.c) {
   const row = state.rows[r];
   if (row.carries) return; // crossouts apply to digits, not to carries
   checkpoint();
-  row.strikes[c] = !row.strikes[c];
+  row.strikes[c] = row.strikes[c] ? false : prefs.crossout;
   refreshGrid();
   update();
   focusCell(r, c);
