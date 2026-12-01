@@ -43,10 +43,74 @@ function savePrefs() {
   document.cookie = `${PREFS_COOKIE}=${value}; max-age=${60 * 60 * 24 * 365}; path=/; SameSite=Lax`;
 }
 
-/** Show the carry position and crossout style in the grid. */
+/** Show the crossout style in the grid (carries show their own position). */
 function applyPrefsToGrid() {
-  gridEl.dataset.carryLocation = prefs.carryLocation;
   gridEl.dataset.crossout = prefs.crossout;
+}
+
+// ------------------------------------------------------ carry positions
+//
+// Each carry keeps its own position (row.locs[c], an mscarries location such
+// as "n" or "ne"). A new carry takes the Carry position setting.
+
+const LOC_NAMES = {
+  n: 'above', nw: 'above left', ne: 'above right', w: 'left', e: 'right',
+  s: 'below', sw: 'below left', se: 'below right',
+};
+
+function carryLoc(row, c) {
+  return (row.locs && row.locs[c]) || 'n';
+}
+
+function setLoc(row, c, loc) {
+  if (!row.locs) row.locs = Array(row.cells.length).fill('');
+  row.locs[c] = loc;
+}
+
+/** Carries that the Carry position setting should change: the selected ones, or the current cell's. */
+function carryTargets() {
+  const s = selRect() || { r0: state.focus.r, r1: state.focus.r, c0: state.focus.c, c1: state.focus.c };
+  const out = [];
+  for (let r = s.r0; r <= s.r1; r++) {
+    const row = state.rows[r];
+    if (!row || !row.carries) continue;
+    for (let c = s.c0; c <= s.c1; c++) if (row.cells[c]) out.push([r, c]);
+  }
+  return out;
+}
+
+function setCarryLocation(targets, loc) {
+  const changing = targets.filter(([r, c]) => carryLoc(state.rows[r], c) !== loc);
+  if (!changing.length) return;
+  checkpoint();
+  for (const [r, c] of changing) setLoc(state.rows[r], c, loc);
+  refreshGrid();
+  update();
+}
+
+/** The carry that belongs to cell (r, c): itself if it's a carry, else the carry above a digit. */
+function carryFor(r, c) {
+  const row = state.rows[r];
+  if (row.carries) return row.cells[c] ? [r, c] : null;
+  const above = state.rows[r - 1];
+  return above && above.carries && above.cells[c] ? [r - 1, c] : null;
+}
+
+/** Put the cursor where a carry for the digit at (r, c) goes, adding a carries row above if needed. */
+function addCarryAbove(r, c) {
+  if (state.mode === 'longdiv') return;
+  if (state.rows[r].carries) { focusCell(r, c); return; }
+  if (r > 0 && state.rows[r - 1].carries) { focusCell(r - 1, c); return; }
+  checkpoint();
+  const row = emptyRow();
+  row.carries = true;
+  const prevRows = state.rows.length;
+  state.rows.splice(r, 0, row);
+  syncSizeInputs();
+  buildGrid();
+  update();
+  revealGrowth(prevRows, state.cols, { rowsAt: 'top' });
+  focusCell(r, c);
 }
 
 function wirePrefs() {
@@ -57,6 +121,9 @@ function wirePrefs() {
     select.addEventListener('change', () => {
       prefs[key] = select.value;
       savePrefs();
+      // The carry position is also applied to the selected carries (or the carry
+      // the cursor was last on), so an existing carry can be moved.
+      if (key === 'carryLocation') setCarryLocation(carryTargets(), select.value);
       applyPrefsToGrid();
       update();
     });
@@ -77,9 +144,11 @@ function resize(nRows, nCols) {
   for (const row of state.rows) {
     row.cells.length = nCols;
     row.strikes.length = nCols;
+    if (row.locs) row.locs.length = nCols;
     for (let c = 0; c < nCols; c++) {
       row.cells[c] ??= '';
       row.strikes[c] ??= false;
+      if (row.locs) row.locs[c] ??= '';
     }
   }
   state.cols = nCols;
@@ -294,6 +363,274 @@ function wireImport() {
   });
 }
 
+// ------------------------------------------------------- cell menu
+//
+// Right-click (or the Menu key / Shift+F10) on a cell:
+//   Carry ▸      the 8 positions: picks the Carry position setting and puts a carry
+//                there (moving this digit's carry, or going to the spot above it)
+//   Cross out ▸  the crossout styles: picks the Crossout style setting and crosses
+//                the digit out (or "No crossout")
+//   Cut / Copy / Paste / Clear
+// Submenus open on hover, click, Enter/Space or Right arrow; Left arrow or Escape
+// goes back.
+
+let menuCell = null;     // [r, c] the menu was opened on
+const openMenus = [];    // the root menu, then any open submenu
+
+function onCellContextMenu(e) {
+  e.preventDefault();
+  const r = Number(e.target.dataset.r), c = Number(e.target.dataset.c);
+  const s = selRect();
+  const inSel = s && r >= s.r0 && r <= s.r1 && c >= s.c0 && c <= s.c1;
+  if (!inSel) {
+    clearSelection();
+    focusCell(r, c);
+  }
+  menuCell = [r, c];
+  // From the keyboard there's no pointer position: open by the cell instead.
+  let x = e.clientX, y = e.clientY;
+  if (!x && !y) {
+    const rect = e.target.getBoundingClientRect();
+    x = rect.left;
+    y = rect.bottom;
+  }
+  openCellMenu(x, y);
+}
+
+/** Change a setting from the menu (the pull-down on the left follows). */
+function setPref(key, value) {
+  prefs[key] = value;
+  $(key === 'crossout' ? 'crossoutStyle' : 'carryLocation').value = value;
+  savePrefs();
+  applyPrefsToGrid();
+  update();
+}
+
+function cellMenuItems() {
+  const [r, c] = menuCell;
+  const row = state.rows[r];
+  const input = cellInput(r, c);
+  const deco = input && input.readOnly;
+  const carry = carryFor(r, c);
+  const currentLoc = carry ? carryLoc(state.rows[carry[0]], carry[1]) : prefs.carryLocation;
+  const struck = !!row.strikes[c] && !row.carries;
+  const hasClipboardRead = !!(navigator.clipboard && navigator.clipboard.readText);
+
+  const carryItems = Object.entries(LOC_NAMES).map(([loc, name]) => ({
+    label: name[0].toUpperCase() + name.slice(1) + ` (${loc})`, role: 'menuitemradio', checked: currentLoc === loc,
+    run: () => {
+      setPref('carryLocation', loc);
+      if (carry) setCarryLocation([carry], loc);
+      else addCarryAbove(r, c); // cursor to the carry spot; the carry typed there gets this position
+    },
+  }));
+  const crossItems = [...$('crossoutStyle').options].map(o => ({
+    label: o.textContent, role: 'menuitemradio', checked: struck && prefs.crossout === o.value,
+    run: () => {
+      setPref('crossout', o.value);
+      if (!struck) toggleStrike(r, c);
+    },
+  }));
+  if (struck) crossItems.push({ separator: true }, { label: 'No crossout', role: 'menuitem', run: () => toggleStrike(r, c) });
+
+  return [
+    { label: 'Carry', submenu: carryItems, disabled: state.mode === 'longdiv' },
+    { label: 'Cross out', key: 'Ctrl+/', submenu: crossItems, disabled: row.carries || deco },
+    { separator: true },
+    { label: 'Cut', key: 'Ctrl+X', role: 'menuitem', run: () => menuCopy(true) },
+    { label: 'Copy', key: 'Ctrl+C', role: 'menuitem', run: () => menuCopy(false) },
+    { label: 'Paste', key: 'Ctrl+V', role: 'menuitem', disabled: !hasClipboardRead, run: menuPaste },
+    { label: 'Clear', key: 'Delete', role: 'menuitem', run: () => { clearRect(activeRect()); clearSelection(); } },
+  ];
+}
+
+/** Fill a menu <ul> with items. */
+function renderMenu(ul, items) {
+  ul.replaceChildren();
+  for (const item of items) {
+    if (item.separator) {
+      const sep = document.createElement('li');
+      sep.role = 'separator';
+      ul.appendChild(sep);
+      continue;
+    }
+    const li = document.createElement('li');
+    li.role = item.role || 'menuitem';
+    li.tabIndex = -1;
+    if (item.role === 'menuitemradio' || item.role === 'menuitemcheckbox') li.setAttribute('aria-checked', String(!!item.checked));
+    if (item.disabled) li.setAttribute('aria-disabled', 'true');
+    const label = document.createElement('span');
+    label.textContent = item.label;
+    li.appendChild(label);
+    if (item.key || item.submenu) {
+      const k = document.createElement('span');
+      k.className = 'menu-key';
+      k.textContent = [item.key, item.submenu ? '▸' : ''].filter(Boolean).join('  ');
+      li.appendChild(k);
+    }
+    if (item.key) li.setAttribute('aria-keyshortcuts', item.key.replace('Ctrl', 'Control'));
+    if (item.submenu) {
+      li.setAttribute('aria-haspopup', 'menu');
+      li.setAttribute('aria-expanded', 'false');
+      li.addEventListener('mouseenter', () => { if (!item.disabled) openSubmenu(li, item, false); });
+    } else {
+      // hovering another item closes a submenu opened from this menu
+      li.addEventListener('mouseenter', () => closeMenusAfter(ul));
+    }
+    li.addEventListener('click', () => activateMenuItem(li, item));
+    li._item = item;
+    ul.appendChild(li);
+  }
+}
+
+function placeMenu(ul, x, y, alternativeX) {
+  ul.hidden = false;
+  const rect = ul.getBoundingClientRect();
+  // flip to the other side if it would run off the right edge
+  if (alternativeX !== undefined && x + rect.width > innerWidth - 4) x = alternativeX - rect.width;
+  ul.style.left = `${Math.max(4, Math.min(x, innerWidth - rect.width - 4))}px`;
+  ul.style.top = `${Math.max(4, Math.min(y, innerHeight - rect.height - 4))}px`;
+}
+
+function openCellMenu(x, y) {
+  closeAllMenus({ refocus: false });
+  const menu = $('cellMenu');
+  renderMenu(menu, cellMenuItems());
+  openMenus.push(menu);
+  placeMenu(menu, x, y);
+  menuItemsOf(menu)[0]?.focus();
+}
+
+function openSubmenu(li, item, focusIt) {
+  const parent = li.closest('.cell-menu');
+  if (li.getAttribute('aria-expanded') === 'true') {
+    if (focusIt) focusFirstOf(openMenus[openMenus.indexOf(parent) + 1]);
+    return;
+  }
+  closeMenusAfter(parent);
+  const sub = document.createElement('ul');
+  sub.className = 'cell-menu';
+  sub.role = 'menu';
+  sub.setAttribute('aria-label', item.label);
+  renderMenu(sub, item.submenu);
+  sub.addEventListener('keydown', onMenuKeyDown);
+  document.body.appendChild(sub);
+  sub._opener = li;
+  li.setAttribute('aria-expanded', 'true');
+  openMenus.push(sub);
+  const r = li.getBoundingClientRect();
+  placeMenu(sub, r.right - 2, r.top - 5, r.left + 2);
+  if (focusIt) focusFirstOf(sub);
+}
+
+/** Focus the checked item of a menu, or its first one. */
+function focusFirstOf(ul) {
+  if (!ul) return;
+  const items = menuItemsOf(ul);
+  (items.find(li => li.getAttribute('aria-checked') === 'true') || items[0])?.focus();
+}
+
+const menuItemsOf = (ul) => [...ul.querySelectorAll(':scope > li[tabindex]')].filter(li => li.getAttribute('aria-disabled') !== 'true');
+
+/** Close the submenus opened from (below) this menu. */
+function closeMenusAfter(ul) {
+  const i = openMenus.indexOf(ul);
+  if (i < 0) return;
+  while (openMenus.length > i + 1) {
+    const sub = openMenus.pop();
+    sub._opener?.setAttribute('aria-expanded', 'false');
+    sub.remove();
+  }
+}
+
+function closeAllMenus({ refocus = true } = {}) {
+  const menu = $('cellMenu');
+  if (menu.hidden && !openMenus.length) return;
+  closeMenusAfter(menu);
+  openMenus.length = 0;
+  menu.hidden = true;
+  if (refocus && menuCell) focusCell(...menuCell);
+}
+
+function activateMenuItem(li, item) {
+  if (item.disabled) return;
+  if (item.submenu) {
+    openSubmenu(li, item, true);
+    return;
+  }
+  closeAllMenus();
+  item.run();
+}
+
+async function menuCopy(cut) {
+  const s = activeRect();
+  try {
+    await navigator.clipboard.writeText(rectText(s));
+  } catch { return; }
+  if (cut) {
+    clearRect(s);
+    clearSelection();
+  }
+}
+
+async function menuPaste() {
+  let text;
+  try {
+    text = await navigator.clipboard.readText();
+  } catch { return; } // permission refused
+  if (!text) return;
+  if (looksLikeStackMathML(text)) {
+    if (!await importIntoGrid(text)) openImportDialog(text);
+    return;
+  }
+  const s = selRect();
+  pasteTextAt(text, s ? s.r0 : menuCell[0], s ? s.c0 : menuCell[1]);
+}
+
+function onMenuKeyDown(e) {
+  const ul = e.currentTarget;
+  const items = menuItemsOf(ul);
+  const i = items.indexOf(document.activeElement);
+  const current = document.activeElement;
+  switch (e.key) {
+    case 'ArrowDown': e.preventDefault(); items[(i + 1) % items.length]?.focus(); break;
+    case 'ArrowUp': e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); break;
+    case 'Home': e.preventDefault(); items[0]?.focus(); break;
+    case 'End': e.preventDefault(); items[items.length - 1]?.focus(); break;
+    case 'ArrowRight':
+      e.preventDefault();
+      if (current._item?.submenu && !current._item.disabled) openSubmenu(current, current._item, true);
+      break;
+    case 'ArrowLeft':
+    case 'Escape':
+      e.preventDefault();
+      if (ul._opener) { // back to the parent item
+        const opener = ul._opener;
+        closeMenusAfter(opener.closest('.cell-menu'));
+        opener.focus();
+      } else if (e.key === 'Escape') {
+        closeAllMenus();
+      }
+      break;
+    case 'Enter':
+    case ' ':
+      e.preventDefault();
+      if (current._item) activateMenuItem(current, current._item);
+      break;
+    case 'Tab': closeAllMenus({ refocus: false }); break;
+  }
+  e.stopPropagation();
+}
+
+function wireCellMenu() {
+  $('cellMenu').addEventListener('keydown', onMenuKeyDown);
+  document.addEventListener('mousedown', (e) => {
+    if (openMenus.length && !openMenus.some(m => m.contains(e.target))) closeAllMenus({ refocus: false });
+  });
+  window.addEventListener('blur', () => closeAllMenus({ refocus: false }));
+  window.addEventListener('resize', () => closeAllMenus({ refocus: false }));
+}
+
 // ------------------------------------------------------------ undo/redo
 
 const history = { undo: [], redo: [] };
@@ -407,6 +744,7 @@ function buildGrid() {
       input.addEventListener('input', onInput);
       input.addEventListener('paste', onPaste);
       input.addEventListener('mousedown', onCellMouseDown);
+      input.addEventListener('contextmenu', onCellContextMenu);
       input.addEventListener('mouseenter', onCellMouseEnter);
       input.addEventListener('focus', () => {
         state.focus = { r, c };
@@ -447,9 +785,12 @@ function refreshGrid() {
       const struck = !!row.strikes[c] && !row.carries;
       input.classList.toggle('struck', struck);
       input.tabIndex = r === state.focus.r && c === state.focus.c ? 0 : -1;
+      const loc = row.carries && row.cells[c] ? carryLoc(row, c) : '';
+      input.dataset.loc = loc;
       input.setAttribute('aria-label',
         `Row ${r + 1}${ROW_KIND_LABEL[kind] || ''}, column ${c + 1}` +
         (d ? `, ${DECO_LABEL[d.kind] || `“${d.ch}” symbol`}` : '') +
+        (loc && loc !== 'n' ? `, carry ${LOC_NAMES[loc]}` : '') +
         (struck ? ', crossed out' : ''));
 
       const sides = decorations.borders.get(key);
@@ -519,15 +860,23 @@ function revealGrowth(prevRows, prevCols, { rowsAt = 'bottom', colsAt = 'right' 
     ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+// Cells holding one of these are operators (typing x over one gives ×).
+const OPERATORS = new Set(['+', '-', '−', '×', '÷', '·', '*', '/', '±', '∓']);
+
 function normalizeChar(ch) {
   if (ch === '*') return '×';
   return ch;
 }
 
-function setCell(r, c, value) {
-  if (state.rows[r].cells[c] === value) return;
-  checkpoint();
-  state.rows[r].cells[c] = value;
+function setCell(r, c, value, { undoStep = true } = {}) {
+  const row = state.rows[r];
+  if (row.cells[c] === value) return;
+  if (undoStep) checkpoint();
+  if (row.carries) {
+    if (!value) setLoc(row, c, '');
+    else if (!row.cells[c]) setLoc(row, c, prefs.carryLocation); // a new carry
+  }
+  row.cells[c] = value;
   refreshGrid();
   update();
 }
@@ -599,14 +948,20 @@ function rectText(s) {
 
 function clearRect(s) {
   checkpoint();
+  clearCells(s);
+  refreshGrid();
+  update();
+}
+
+/** Empty a block of cells (no undo step or redraw: the caller does those). */
+function clearCells(s) {
   for (let r = s.r0; r <= s.r1; r++) {
     for (let c = s.c0; c <= s.c1; c++) {
       state.rows[r].cells[c] = '';
       state.rows[r].strikes[c] = false;
+      if (state.rows[r].locs) state.rows[r].locs[c] = '';
     }
   }
-  refreshGrid();
-  update();
 }
 
 function onCopy(e) {
@@ -727,18 +1082,35 @@ function onKeyDown(e) {
 
   if (e.key.length === 1) {
     e.preventDefault();
-    clearSelection();
-    const ch = normalizeChar(e.key);
-    if (insertAtLongDivSeparator(r, c, ch, e.target.readOnly)) return;
-    if (e.target.readOnly) return; // other long-division decorations
-    if (row.carries) {
+    // Typing over a selection replaces it: the cells are emptied and the
+    // character goes in the top-left one (one undo step for both).
+    let tr = r, tc = c, target = e.target, undoStep = true;
+    if (sel) {
+      const s = selRect();
+      checkpoint();
+      clearCells(s);
+      clearSelection();
+      refreshGrid();
+      update();
+      [tr, tc] = [s.r0, s.c0];
+      focusCell(tr, tc);
+      target = cellInput(tr, tc);
+      undoStep = false;
+    }
+    const trow = state.rows[tr];
+    let ch = normalizeChar(e.key);
+    // Typing x over an operator means times: replace it with ×.
+    if ((ch === 'x' || ch === 'X') && OPERATORS.has(trow.cells[tc])) ch = '×';
+    if (insertAtLongDivSeparator(tr, tc, ch, target.readOnly)) return;
+    if (target.readOnly) return; // other long-division decorations
+    if (trow.carries) {
       // Carries can be two characters (e.g. a borrowed "12"); don't auto-advance.
-      const cur = e.target.selectionStart === 0 && e.target.selectionEnd === e.target.value.length ? '' : row.cells[c];
-      setCell(r, c, (cur + ch).slice(-2));
-      e.target.setSelectionRange(e.target.value.length, e.target.value.length);
+      const cur = target.selectionStart === 0 && target.selectionEnd === target.value.length ? '' : trow.cells[tc];
+      setCell(tr, tc, (cur + ch).slice(-2), { undoStep });
+      target.setSelectionRange(target.value.length, target.value.length);
     } else {
-      setCell(r, c, ch);
-      focusCell(r, c + 1);
+      setCell(tr, tc, ch, { undoStep });
+      focusCell(tr, tc + 1);
     }
   }
 }
@@ -825,11 +1197,18 @@ function onPaste(e) {
     importIntoGrid(text).then(ok => { if (!ok) openImportDialog(text); });
     return;
   }
-  checkpoint();
   // Paste at the top-left of the selection, or at the current cell.
   const s = selRect();
-  const r0 = s ? s.r0 : Number(e.target.dataset.r);
-  const c0 = s ? s.c0 : Number(e.target.dataset.c);
+  pasteTextAt(text, s ? s.r0 : Number(e.target.dataset.r), s ? s.c0 : Number(e.target.dataset.c));
+}
+
+/** Paste plain text: one character per cell, a new row per line. */
+function pasteTextAt(text, r0, c0) {
+  checkpoint();
+  // Pasting over a selection replaces it: empty it, then the text goes in from
+  // its top-left cell (anything longer overwrites what's beyond it).
+  const s = selRect();
+  if (s) clearCells(s);
   clearSelection();
   const lines = text.replace(/\r/g, '').replace(/\n$/, '').split('\n');
   const needRows = r0 + lines.length;
@@ -844,7 +1223,11 @@ function onPaste(e) {
   lines.forEach((line, i) => {
     [...line].forEach((ch, j) => {
       const r = r0 + i, c = c0 + j;
-      if (r < state.rows.length && c < state.cols) state.rows[r].cells[c] = ch === ' ' ? '' : normalizeChar(ch);
+      if (r >= state.rows.length || c >= state.cols) return;
+      const row = state.rows[r];
+      const value = ch === ' ' ? '' : normalizeChar(ch);
+      if (row.carries) setLoc(row, c, value ? (row.cells[c] ? carryLoc(row, c) : prefs.carryLocation) : '');
+      row.cells[c] = value;
     });
   });
   refreshGrid();
@@ -852,8 +1235,7 @@ function onPaste(e) {
   focusCell(r0, c0);
 }
 
-function toggleStrike() {
-  const { r, c } = state.focus;
+function toggleStrike(r = state.focus.r, c = state.focus.c) {
   const row = state.rows[r];
   if (row.carries) return; // crossouts apply to digits, not to carries
   checkpoint();
@@ -1238,7 +1620,7 @@ function init() {
     update();
     focusCell(Math.min(r, state.rows.length - 1), c);
   });
-  $('toggleStrike').addEventListener('click', toggleStrike);
+  $('toggleStrike').addEventListener('click', () => toggleStrike());
   $('loadExample').addEventListener('click', () => offerTemplate(state.mode));
   $('clearGrid').addEventListener('click', () => {
     checkpoint();
@@ -1252,6 +1634,7 @@ function init() {
   $('copyMathML').addEventListener('click', copyMathML);
   wireLongDivDropdown();
   wireImport();
+  wireCellMenu();
   loadPrefs();
   wirePrefs();
   document.addEventListener('copy', onCopy);

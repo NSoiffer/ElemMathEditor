@@ -277,8 +277,8 @@ tr.row-carries td:not(.rowhead) { background: var(--carry); }
 .grid tr > td.selected:not(.rowhead) { background: #c9d8f8; }
 tr.row-carries .cell { font-size: calc(var(--cell-font) * .72); color: #8a5a00; }
 /* carries line up with the carry position picked on the left */
-.grid[data-carry-location$="w"] tr.row-carries .cell { text-align: left; padding-left: 2px; }
-.grid[data-carry-location$="e"] tr.row-carries .cell { text-align: right; padding-right: 2px; }
+.grid tr.row-carries .cell[data-loc$="w"] { text-align: left; padding-left: 2px; }
+.grid tr.row-carries .cell[data-loc$="e"] { text-align: right; padding-right: 2px; }
 tr.row-line td:not(.rowhead) { background: var(--line-row); }
 tr.row-line .cell { color: var(--muted); font-weight: 700; }
 tr.focus-row .carry-toggle { border-color: var(--accent); }
@@ -351,6 +351,40 @@ kbd {
 .confirm::backdrop { background: rgba(20, 30, 50, .3); }
 .confirm p { margin: 0 0 1rem; }
 .confirm-buttons { display: flex; justify-content: flex-end; gap: .5rem; }
+
+/* right-click menu on a cell */
+.cell-menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 13rem;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(20, 30, 50, .18);
+  font-size: .9rem;
+}
+.cell-menu[hidden] { display: none; }
+.cell-menu li[tabindex] {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: .3rem .6rem .3rem 1.6rem;
+  border-radius: 4px;
+  cursor: pointer;
+  position: relative;
+}
+.cell-menu li[tabindex]:hover,
+.cell-menu li[tabindex]:focus { background: var(--accent-soft); outline: none; }
+.cell-menu li[aria-disabled="true"] { color: #9aa1ad; cursor: default; }
+.cell-menu li[aria-disabled="true"]:hover { background: none; }
+.cell-menu li[aria-checked="true"]::before { content: "✓"; position: absolute; left: .5rem; }
+.cell-menu li[role="menuitemradio"][aria-checked="true"]::before { content: "●"; font-size: .7em; top: .55rem; }
+.cell-menu .menu-key { color: var(--muted); font-size: .85em; }
+.cell-menu li[role="separator"] { height: 1px; margin: 4px 2px; background: var(--line); }
+.cell-menu .menu-group { padding: .3rem .6rem .1rem; color: var(--muted); font-size: .8rem; }
 
 /* paste-MathML dialog and the notes shown after an import */
 .confirm.import { max-width: 40rem; width: calc(100vw - 2rem); }

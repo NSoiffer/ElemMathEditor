@@ -14,7 +14,7 @@
 //   - stackalign="decimalpoint" (the default) or "right"
 //   - mstyle is unwrapped; its attributes, charspacing, charalign,
 //     mslinethickness, scriptsizemultiplier and colors are ignored
-//   - one carry position and one crossout style for the whole problem
+//   - one crossout style for the whole problem (carry positions are kept per carry)
 //   - msgroup is flattened (it comes back out as per-row `position`)
 
 import { relayoutLongDiv, LONGDIV_STYLES } from './generate.js';
@@ -197,6 +197,7 @@ export function importStack(stack) {
         if (el.hasAttribute('scriptsizemultiplier')) warn('scriptsizemultiplier was ignored.');
         const texts = [];
         const crossouts = [];
+        const locList = [];
         for (const child of el.children) {
           let loc = rowLoc, cross = rowCross, content = child;
           if (child.localName === 'mscarry') {
@@ -208,6 +209,7 @@ export function importStack(stack) {
           }
           texts.push(content ? exprCells(content).join('') : '');
           crossouts.push(cross);
+          locList.push(texts[texts.length - 1] ? loc : '');
           if (content && texts[texts.length - 1]) locations.add(loc);
           if (cross !== 'none') crossoutStyles.add(cross);
         }
@@ -218,7 +220,7 @@ export function importStack(stack) {
           ? texts.map((text, i) => ({ rel: Math.max(0, -shift) + i - (Math.max(0, -shift) + texts.length + Math.max(0, shift)), text }))
           : place(texts, 0, shift);
         lastN = savedN;
-        rows.push({ kind: 'carries', cells, crossoutList: crossouts });
+        rows.push({ kind: 'carries', cells, crossoutList: crossouts, locList });
         return;
       }
       case 'mstyle': {
@@ -335,6 +337,8 @@ export function importStack(stack) {
       row.cells.forEach(c => { if (c.text) r.cells[col(c.p)] = c.text; });
       if (row.kind === 'carries') {
         r.carries = true;
+        r.locs = Array(cols).fill('');
+        row.cells.forEach((c, k) => { if (c.text) r.locs[col(c.p)] = row.locList[k] || 'n'; });
         pendingCrossouts = row.crossouts;
       } else if (pendingCrossouts) {
         for (const p of pendingCrossouts.keys()) r.strikes[col(p)] = true;
@@ -352,8 +356,12 @@ export function importStack(stack) {
 
   // Carry position / crossout style: one of each for the whole problem.
   const result = { rows: out, cols, warnings };
-  if (locations.size > 1) warn('Carries use more than one position; the first one is used for all of them.');
-  if (locations.size) result.carryLocation = [...locations][0];
+  // The most common carry position becomes the setting for new carries.
+  if (locations.size) {
+    const counts = new Map();
+    rows.forEach(r => (r.locList || []).forEach(l => { if (l) counts.set(l, (counts.get(l) || 0) + 1); }));
+    result.carryLocation = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+  }
   if (crossoutStyles.size > 1) warn('More than one crossout style is used; the first one is used for all of them.');
   if (crossoutStyles.size) result.crossout = [...crossoutStyles][0];
 

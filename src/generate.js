@@ -2,7 +2,8 @@
 // Pure module (no DOM) so it can be unit tested in Node.
 //
 // Grid model:
-//   { rows: [{ carries: boolean, cells: string[], strikes: boolean[] }], cols: number }
+//   { rows: [{ carries: boolean, cells: string[], strikes: boolean[], locs?: string[] }], cols: number }
+//   locs (carries rows only, optional): each carry's position (mscarry location); missing = "n"
 // Options:
 //   { mode: 'addition'|'subtraction'|'multiplication'|'repeating'|'longdiv',
 //     longdivstyle, divisor, result }
@@ -241,22 +242,32 @@ export function generate(model, opts = {}) {
   const out = [];
   const carriesEmitted = new Set(); // content rows whose strikes were folded into a carries row
 
-  const location = opts.carryLocation || DEFAULT_LOCATION;
   const crossout = opts.crossout || DEFAULT_CROSSOUT;
-  const emitCarries = (carryCells, strikes) => {
+  // Each carry has its own position (locs). The row gets the most common one as
+  // its location; carries placed differently are wrapped in <mscarry location>.
+  const emitCarries = (carryCells, strikes, locs = []) => {
     const cols = [];
     carryCells.forEach((c, i) => { if (c || strikes[i]) cols.push(i); });
     if (cols.length === 0) return;
     const L = cols[0], R = cols[cols.length - 1];
-    const locAttr = location !== DEFAULT_LOCATION ? ` location="${escapeXml(location)}"` : '';
+    const locOf = (i) => locs[i] || DEFAULT_LOCATION;
+    const counts = new Map();
+    for (let i = L; i <= R; i++) if (carryCells[i]) counts.set(locOf(i), (counts.get(locOf(i)) || 0) + 1);
+    const rowLoc = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || DEFAULT_LOCATION;
+    const rowLocAttr = rowLoc !== DEFAULT_LOCATION ? ` location="${escapeXml(rowLoc)}"` : '';
     const kids = [];
     for (let i = L; i <= R; i++) {
       const c = carryCells[i];
       const inner = c ? leafFor(c) : '<none/>';
-      // location repeated on mscarry: the polyfill doesn't let mscarry inherit it from mscarries
-      kids.push(strikes[i] ? `<mscarry${locAttr} crossout="${escapeXml(crossout)}">${inner}</mscarry>` : inner);
+      const loc = c ? locOf(i) : rowLoc;
+      // An mscarry states its location whenever it isn't "n": the polyfill doesn't
+      // let mscarry inherit the location of its mscarries.
+      const locAttr = loc !== DEFAULT_LOCATION || loc !== rowLoc ? ` location="${escapeXml(loc)}"` : '';
+      if (strikes[i]) kids.push(`<mscarry${locAttr} crossout="${escapeXml(crossout)}">${inner}</mscarry>`);
+      else if (loc !== rowLoc) kids.push(`<mscarry${locAttr}>${inner}</mscarry>`);
+      else kids.push(inner);
     }
-    out.push({ tag: 'mscarries', attrs: posAttr(D - (R + 1)) + locAttr, kids });
+    out.push({ tag: 'mscarries', attrs: posAttr(D - (R + 1)) + rowLocAttr, kids });
   };
 
   rows.forEach((r, i) => {
@@ -271,7 +282,7 @@ export function generate(model, opts = {}) {
       } else {
         warnings.push(`Row ${i + 1} is a carries row but the row after it is not a number row.`);
       }
-      emitCarries(r.cells, strikes);
+      emitCarries(r.cells, strikes, r.locs);
       return;
     }
 
@@ -536,6 +547,7 @@ export function padToMargin(model, margin) {
       ...r,
       cells: [...Array(left).fill(''), ...r.cells, ...Array(right).fill('')],
       strikes: [...Array(left).fill(false), ...r.strikes, ...Array(right).fill(false)],
+      ...(r.locs ? { locs: [...Array(left).fill(''), ...r.locs, ...Array(right).fill('')] } : {}),
     })),
     ...Array.from({ length: bottom }, blank),
   ];
@@ -584,6 +596,7 @@ export function trimToContent(model, margin, keepRows = null) {
       ...r,
       cells: pad(r.cells.slice(box.minC, box.maxC + 1), ''),
       strikes: pad(r.strikes.slice(box.minC, box.maxC + 1), false),
+      ...(r.locs ? { locs: pad(r.locs.slice(box.minC, box.maxC + 1), '') } : {}),
     })),
     ...Array.from({ length: margin }, blank),
   ];
@@ -607,6 +620,10 @@ export function placeInGrid(block, nRows, nCols, maxTop = 1) {
     dst.carries = r.carries;
     r.cells.forEach((cell, c) => { dst.cells[left + c] = cell; });
     r.strikes.forEach((s, c) => { dst.strikes[left + c] = s; });
+    if (r.locs) {
+      dst.locs = Array(cols).fill('');
+      r.locs.forEach((l, c) => { dst.locs[left + c] = l; });
+    }
   });
   return { rows, cols };
 }

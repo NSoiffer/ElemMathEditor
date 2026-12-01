@@ -46,7 +46,7 @@
           <div class="group">
             <button type="button" id="insertRow" title="Insert an empty row above the current row">Insert row</button>
             <button type="button" id="deleteRow" title="Delete the current row">Delete row</button>
-            <button type="button" id="toggleStrike" title="Cross out the current cell (Ctrl+/)">Cross out</button>
+            <button type="button" id="toggleStrike" title="Cross out the current cell" aria-keyshortcuts="Control+/">Cross out (Ctrl+/)</button>
           </div>
           <div class="group">
             <button type="button" id="loadExample" title="Reset the grid to this layout's template">Reset template</button>
@@ -102,6 +102,7 @@
           <li><kbd>Enter</kbd> moves down a row, <kbd>Backspace</kbd> deletes to the left, and pasting multi-line text fills the grid.</li>
           <li>Select cells by dragging, or with <kbd>Shift</kbd>+arrow keys (<kbd>Shift</kbd>+<kbd>Space</kbd> selects the whole row, <kbd>Ctrl</kbd>+<kbd>A</kbd> the whole grid). <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> copy or cut the selection, <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes it at the current cell, and <kbd>Delete</kbd> clears it.</li>
           <li>For long division, type the divisor and quotient in the grid where the chosen layout puts them, leaving an empty cell between the divisor and the dividend (e.g. for <code>4)100</code>: the quotient on the row above, then <kbd>4</kbd>, a blank, <kbd>100</kbd>). The bracket and lines are drawn for you and aren't editable. Typing on a <code>)</code>, <code>:</code>, <code>=</code> or similar adds a digit to the number beside it. Choosing a different layout moves the divisor and quotient.</li>
+          <li>Right-click a cell (or press the <kbd>Menu</kbd> key or <kbd>Shift</kbd>+<kbd>F10</kbd>) for <b>Carry ▸</b> (pick a position: moves the digit's carry there, or goes to the carry spot above the digit), <b>Cross out ▸</b> (pick a style and cross the digit out), and Cut/Copy/Paste/Clear. Choosing a position or style also makes it the setting on the left. Each carry keeps its own position: <b>Carry position</b> on the left sets it for new carries and for the selected carry.</li>
           <li><b>Paste MathML…</b> turns an <code>mstack</code> or <code>mlongdiv</code> into a grid (pasting MathML straight into the grid does the same). Anything that can't be shown exactly is listed after importing.</li>
           <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes and <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes.</li>
           <li>Choosing a layout fills in its template (operator and lines). If you've made changes, you'll be asked before they're replaced.</li>
@@ -124,6 +125,8 @@
       <p class="polyfill-note" id="polyfillNote"></p>
     </section>
   </main>
+
+  <ul id="cellMenu" class="cell-menu" role="menu" aria-label="Cell actions" hidden></ul>
 
   <dialog id="importDialog" class="confirm import" aria-labelledby="importTitle" aria-describedby="importHelp">
     <form method="dialog" id="importForm">
