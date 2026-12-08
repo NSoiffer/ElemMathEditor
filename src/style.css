@@ -297,7 +297,7 @@ tr.focus-row .carry-toggle { border-color: var(--accent); }
 
 .help { margin-top: 1rem; color: var(--muted); font-size: .9rem; max-width: 40rem; }
 .help:not([open]) {
-  background: #e8f5e9;
+  background: var(--accent-soft);
   border-radius: 6px;
   padding: .35rem .6rem;
 }
