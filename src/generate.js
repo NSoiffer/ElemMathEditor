@@ -293,7 +293,9 @@ export function generate(model, opts = {}) {
         // A plain <msline/> spans exactly the width of the stack's content, so use
         // it only for a line that matches that width. A line sticking out past the
         // content (or shorter than it) gets an explicit length and position.
-        if (L === minL && R === maxR) {
+        // In long division the polyfill stretches a plain <msline/> across the
+        // divisor and ")" too, so there it always gets an explicit length.
+        if (L === minL && R === maxR && opts.mode !== 'longdiv') {
           out.push({ tag: 'msline', attrs: '', kids: null });
         } else {
           out.push({ tag: 'msline', attrs: ` length="${R - L + 1}"${posAttr(D - (R + 1))}`, kids: null });
